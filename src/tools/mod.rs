@@ -3,6 +3,7 @@
 pub mod activity;
 pub mod admin;
 pub mod ai_custom;
+pub mod analytics;
 pub mod args;
 pub mod core;
 pub mod explorer;
@@ -130,6 +131,12 @@ pub async fn dispatch(ctx: &Ctx, name: &str, a: &Args) -> Option<Out> {
         "discourse_sync_remote_theme" => themes::sync_remote_theme(ctx, a).await,
         "discourse_upload_theme_asset" => themes::upload_theme_asset(ctx, a).await,
         "discourse_delete_theme" => themes::delete_theme(ctx, a).await,
+        "discourse_list_reports" => analytics::list_reports(ctx, a).await,
+        "discourse_get_report" => analytics::get_report(ctx, a).await,
+        "discourse_get_support_dashboard" => analytics::get_support_dashboard(ctx, a).await,
+        "discourse_ai_get_topic_summary" => analytics::ai_get_topic_summary(ctx, a).await,
+        "discourse_ai_semantic_search" => analytics::ai_semantic_search(ctx, a).await,
+        "discourse_ai_list_sentiment_posts" => analytics::ai_list_sentiment_posts(ctx, a).await,
         _ => return None,
     };
     Some(r.unwrap_or_else(|e| text_error(e.to_string())))
