@@ -13,6 +13,7 @@ pub mod projections;
 pub mod tag_groups;
 pub mod themes;
 pub mod webhooks;
+pub mod workflows;
 pub mod writes;
 
 use args::Args;
@@ -100,6 +101,24 @@ pub async fn dispatch(ctx: &Ctx, name: &str, a: &Args) -> Option<Out> {
         "discourse_get_user_moderation_summary" => moderation::get_user_moderation_summary(ctx, a).await,
         "discourse_get_post_revision" => moderation::get_post_revision(ctx, a).await,
         "discourse_perform_reviewable_action" => moderation::perform_reviewable_action(ctx, a).await,
+        "discourse_list_workflows" => workflows::list_workflows(ctx, a).await,
+        "discourse_get_workflow" => workflows::get_workflow(ctx, a).await,
+        "discourse_list_workflow_node_types" => workflows::list_node_types(ctx, a).await,
+        "discourse_resolve_workflow_entity" => workflows::resolve_entity(ctx, a).await,
+        "discourse_list_workflow_templates" => workflows::list_templates(ctx, a).await,
+        "discourse_list_workflow_executions" => workflows::list_executions(ctx, a).await,
+        "discourse_get_workflow_execution" => workflows::get_execution(ctx, a).await,
+        "discourse_list_workflow_versions" => workflows::list_versions(ctx, a).await,
+        "discourse_list_workflow_credentials" => workflows::list_credentials(ctx, a).await,
+        "discourse_evaluate_workflow_expression" => workflows::evaluate_expression(ctx, a).await,
+        "discourse_create_workflow" => workflows::create_workflow(ctx, a).await,
+        "discourse_update_workflow" => workflows::update_workflow(ctx, a).await,
+        "discourse_delete_workflow" => workflows::delete_workflow(ctx, a).await,
+        "discourse_discard_workflow_draft" => workflows::discard_draft(ctx, a).await,
+        "discourse_restore_workflow_version" => workflows::restore_version(ctx, a).await,
+        "discourse_run_workflow" => workflows::run_workflow(ctx, a).await,
+        "discourse_run_workflow_step" => workflows::run_workflow_step(ctx, a).await,
+        "discourse_update_workflow_pin_data" => workflows::update_pin_data(ctx, a).await,
         "discourse_list_themes" => themes::list_themes(ctx, a).await,
         "discourse_get_theme" => themes::get_theme(ctx, a).await,
         "discourse_create_theme" => themes::create_theme(ctx, a).await,
@@ -213,6 +232,9 @@ pub fn refine(name: &str, a: &Args) -> Vec<(String, String)> {
     ) && a.i64("theme_id") == Some(0)
     {
         issues.push(("theme_id".into(), "ID must be nonzero".into()));
+    }
+    if name == "discourse_update_workflow" {
+        issues.extend(workflows::refine_operations(a));
     }
     if name == "discourse_search_tag_groups" {
         if let Some(names) = a.array("names") {

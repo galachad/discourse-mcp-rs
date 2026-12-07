@@ -102,9 +102,9 @@ pub async fn run_query(ctx: &Ctx, a: &Args) -> R {
         m.insert("rows".into(), if is_array(rows) { rows.cloned().unwrap() } else { json!([]) });
         m.insert(
             "result_count".into(),
-            coal(&[get(&data, "result_count"), rows_len.as_ref()]).unwrap_or(json!(0)),
+            coal_or(&[get(&data, "result_count"), rows_len.as_ref()], json!(0)),
         );
-        m.insert("duration_ms".into(), coal(&[get(&data, "duration")]).unwrap_or(json!(0)));
+        m.insert("duration_ms".into(), coal_or(&[get(&data, "duration")], json!(0)));
         if truthy_opt(get(&data, "explain")) {
             m.insert("explain".into(), get(&data, "explain").cloned().unwrap());
         }

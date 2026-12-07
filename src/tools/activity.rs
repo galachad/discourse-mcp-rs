@@ -101,8 +101,8 @@ pub async fn get_topic_view_stats(ctx: &Ctx, a: &Args) -> R {
             .iter()
             .map(|r| {
                 json!({
-                    "viewed_at": coal(&[get(r, "viewed_at"), get(r, "date")]).unwrap_or(Value::Null),
-                    "views": coal(&[get(r, "views"), get(r, "count")]).unwrap_or(json!(0)),
+                    "viewed_at": coal_or(&[get(r, "viewed_at"), get(r, "date")], Value::Null),
+                    "views": coal_or(&[get(r, "views"), get(r, "count")], json!(0)),
                 })
             })
             .collect();
@@ -136,9 +136,9 @@ pub async fn get_user_summary(ctx: &Ctx, a: &Args) -> R {
     let res: anyhow::Result<Out> = async {
         let (base, client) = ctx.site.ensure_selected()?;
         let data = paced_get(&base, &client, &format!("/u/{}/summary.json", encode_component(&username))).await?;
-        let summary = coal(&[get(&data, "user_summary"), Some(&data)]).unwrap_or(json!({}));
+        let summary = coal_or(&[get(&data, "user_summary"), Some(&data)], json!({}));
         let mut r = Map::new();
-        r.insert("username".into(), coal(&[get(&summary, "username")]).unwrap_or(json!(username)));
+        r.insert("username".into(), coal_or(&[get(&summary, "username")], json!(username)));
         for k in [
             "likes_given", "likes_received", "topics_entered", "posts_read_count", "days_visited", "topic_count", "post_count",
             "time_read", "recent_time_read", "bookmark_count", "can_see_summary_stats", "can_see_user_actions",
@@ -153,9 +153,9 @@ pub async fn get_user_summary(ctx: &Ctx, a: &Args) -> R {
         let replies: Vec<Value> = list_of(&summary, &["top_replies", "replies"])
             .iter()
             .map(|row| {
-                let t = coal(&[get(row, "topic")]).unwrap_or_else(|| row.clone());
+                let t = coal_nn(&[get(row, "topic")]).unwrap_or_else(|| row.clone());
                 let mut m = into_map(project_search_topic(&t));
-                m.insert("post_id".into(), coal(&[get(row, "post_id"), get(row, "id")]).unwrap_or(Value::Null));
+                m.insert("post_id".into(), coal_or(&[get(row, "post_id"), get(row, "id")], Value::Null));
                 for k in ["post_number", "like_count", "created_at"] {
                     m.insert(k.into(), nul(get(row, k)));
                 }
@@ -227,7 +227,7 @@ pub async fn list_directory_items(ctx: &Ctx, a: &Args) -> R {
             .map(|i| {
                 let user = get(i, "user").cloned().unwrap_or(Value::Null);
                 let mut m = Map::new();
-                m.insert("id".into(), coal(&[get(i, "id"), get(&user, "id")]).unwrap_or(Value::Null));
+                m.insert("id".into(), coal_or(&[get(i, "id"), get(&user, "id")], Value::Null));
                 m.insert("user".into(), project_slim_user(&user));
                 for k in [
                     "likes_received", "likes_given", "topics_entered", "days_visited", "posts_read", "topic_count", "post_count",
@@ -238,7 +238,7 @@ pub async fn list_directory_items(ctx: &Ctx, a: &Args) -> R {
                 Value::Object(m)
             })
             .collect();
-        let meta = coal(&[get(&data, "meta")]).unwrap_or(json!({}));
+        let meta = coal_or(&[get(&data, "meta")], json!({}));
         let more = truthy_opt(get(&meta, "load_more_directory_items"));
         let n = rows.len();
         Ok(json_response(json!({

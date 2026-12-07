@@ -127,7 +127,7 @@ fn remote_projection(theme: &Map<String, Value>, st: &mut Trunc) -> Value {
     let empty = Map::new();
     let s = remote.unwrap_or(&empty);
     let mut m = Map::new();
-    m.insert("id".into(), coal(&[s.get("id"), theme.get("remote_theme_id")]).unwrap_or(Value::Null));
+    m.insert("id".into(), coal_or(&[s.get("id"), theme.get("remote_theme_id")], Value::Null));
     m.insert("url".into(), safe_string(s.get("remote_url"), URL_LIMIT, st));
     m.insert("branch".into(), safe_string(s.get("branch"), BRANCH_LIMIT, st));
     m.insert("local_version".into(), safe_string(s.get("local_version"), 500, st));
@@ -422,7 +422,7 @@ pub async fn list_themes(ctx: &Ctx, a: &Args) -> R {
                     return false;
                 }
                 if let Some(n) = &needle {
-                    let name = coal(&[t.get("name")]).map(|v| js_string(&v)).unwrap_or_default().to_lowercase();
+                    let name = coal_nn(&[t.get("name")]).map(|v| js_string(&v)).unwrap_or_default().to_lowercase();
                     if !name.contains(n.as_str()) {
                         return false;
                     }
@@ -639,7 +639,7 @@ pub async fn update_theme(ctx: &Ctx, a: &Args) -> R {
             if before.get("name") != Some(exp) {
                 return Ok(precondition(
                     "Theme name does not match expected_name",
-                    json!({ "expected": exp, "actual": coal(&[before.get("name")]).unwrap_or(Value::Null) }),
+                    json!({ "expected": exp, "actual": coal_or(&[before.get("name")], Value::Null) }),
                 ));
             }
         }
@@ -703,7 +703,7 @@ pub async fn update_theme_fields(ctx: &Ctx, a: &Args) -> R {
         if before.get("name") != Some(&json!(expected)) {
             return Ok(precondition(
                 "Theme name does not match expected_theme_name",
-                json!({ "expected": expected, "actual": coal(&[before.get("name")]).unwrap_or(Value::Null) }),
+                json!({ "expected": expected, "actual": coal_or(&[before.get("name")], Value::Null) }),
             ));
         }
         if before.get("system") == Some(&Value::Bool(true)) || id < 0 {
@@ -723,7 +723,7 @@ pub async fn update_theme_fields(ctx: &Ctx, a: &Args) -> R {
             .map(|f| {
                 json!({
                     "target": nul(get(f, "target")), "name": nul(get(f, "name")),
-                    "operation": coal(&[get(f, "operation")]).unwrap_or(json!("replace")),
+                    "operation": coal_or(&[get(f, "operation")], json!("replace")),
                 })
             })
             .collect();
@@ -736,7 +736,7 @@ pub async fn update_theme_fields(ctx: &Ctx, a: &Args) -> R {
 }
 
 fn setting_name(row: &Value) -> Value {
-    coal(&[get(row, "setting"), get(row, "name")]).unwrap_or(Value::Null)
+    coal_or(&[get(row, "setting"), get(row, "name")], Value::Null)
 }
 
 fn encode_value(ty: Option<&Value>, value: &Value) -> anyhow::Result<Value> {
@@ -810,10 +810,10 @@ pub async fn update_theme_setting(ctx: &Ctx, a: &Args) -> R {
         let expected = if op == "set" { value.clone() } else { None };
         Ok(json_response(json!({
             "setting": name, "operation": op,
-            "previous_value": coal(&[previous.as_ref()]).unwrap_or(Value::Null),
-            "value": coal(&[returned.as_ref()]).unwrap_or(Value::Null),
+            "previous_value": coal_or(&[previous.as_ref()], Value::Null),
+            "value": coal_or(&[returned.as_ref()], Value::Null),
             "applied": summaries_equal(returned.as_ref(), expected.as_ref()),
-            "setting_type": coal(&[def.get("type")]).unwrap_or(Value::Null),
+            "setting_type": coal_or(&[def.get("type")], Value::Null),
         })))
     }
     .await;
@@ -851,7 +851,7 @@ pub async fn update_theme_translations(ctx: &Ctx, a: &Args) -> R {
         if theme.get("name") != Some(&json!(expected)) {
             return Ok(precondition(
                 "Theme name does not match expected_theme_name",
-                json!({ "expected": expected, "actual": coal(&[theme.get("name")]).unwrap_or(Value::Null) }),
+                json!({ "expected": expected, "actual": coal_or(&[theme.get("name")], Value::Null) }),
             ));
         }
         let current = client.get(&format!("/admin/themes/{id}/translations/{}.json", encode_component(&locale))).await?;
@@ -875,7 +875,7 @@ pub async fn update_theme_translations(ctx: &Ctx, a: &Args) -> R {
         let mut after = Map::new();
         let mut applied = Map::new();
         for k in &keys {
-            before.insert(k.clone(), coal(&[before_all.get(k)]).unwrap_or(Value::Null));
+            before.insert(k.clone(), coal_or(&[before_all.get(k)], Value::Null));
             after.insert(k.clone(), rmap.get(k).cloned().unwrap_or(Value::Null));
             applied.insert(k.clone(), match rmap.get(k) {
                 Some(v) => json!(Some(v) == translations.get(k)),
@@ -1020,7 +1020,7 @@ pub async fn delete_theme(ctx: &Ctx, a: &Args) -> R {
         if current.get("name") != Some(&json!(expected)) {
             return Ok(precondition(
                 "Theme name does not match expected_theme_name",
-                json!({ "expected": expected, "actual": coal(&[current.get("name")]).unwrap_or(Value::Null) }),
+                json!({ "expected": expected, "actual": coal_or(&[current.get("name")], Value::Null) }),
             ));
         }
         let negative = current.get("id").and_then(Value::as_f64).is_some_and(|i| i < 0.0);

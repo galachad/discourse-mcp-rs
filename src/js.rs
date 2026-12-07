@@ -496,3 +496,13 @@ pub fn basename(p: &str) -> String {
 pub fn record(v: Option<&Value>) -> Option<&Map<String, Value>> {
     v.and_then(Value::as_object)
 }
+
+/// `a ?? b ?? default`: first non-null item, else the default.
+pub fn coal_or(items: &[Option<&Value>], default: Value) -> Value {
+    items.iter().flatten().find(|v| !v.is_null()).map(|v| (*v).clone()).unwrap_or(default)
+}
+
+/// First non-null item (treating trailing nulls as absent).
+pub fn coal_nn(items: &[Option<&Value>]) -> Option<Value> {
+    items.iter().flatten().find(|v| !v.is_null()).map(|v| (*v).clone())
+}

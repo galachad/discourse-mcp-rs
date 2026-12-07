@@ -121,7 +121,7 @@ fn catalog_rows(v: Option<&Value>) -> Vec<(f64, String)> {
             None => f64::NAN,
         };
         let name = slice_chars(
-            &coal(&[get(item, "name"), get(item, "label"), get(item, "value")]).map(|x| js_string(&x)).unwrap_or_default(),
+            &coal_nn(&[get(item, "name"), get(item, "label"), get(item, "value")]).map(|x| js_string(&x)).unwrap_or_default(),
             200,
         );
         if is_js_integer(id) && !name.is_empty() && !out.iter().any(|(o, _)| *o == id) {
@@ -133,7 +133,7 @@ fn catalog_rows(v: Option<&Value>) -> Vec<(f64, String)> {
 }
 
 fn extract_catalog(data: &Value) -> Catalog {
-    let extras = coal(&[get(data, "extras"), path(data, &["meta", "extras"])]).unwrap_or(json!({}));
+    let extras = coal_or(&[get(data, "extras"), path(data, &["meta", "extras"])], json!({}));
     let pick = |keys: &[&str]| catalog_rows(coal(&keys.iter().map(|k| get(&extras, k)).collect::<Vec<_>>()).as_ref());
     Catalog {
         event_types: pick(&["grouped_event_types", "web_hook_event_types", "event_types", "default_event_types"]),
@@ -143,7 +143,7 @@ fn extract_catalog(data: &Value) -> Catalog {
 }
 
 fn unwrap_webhook(data: &Value) -> Value {
-    coal(&[get(data, "web_hook"), get(data, "webhook"), Some(data)]).unwrap_or(Value::Null)
+    coal_or(&[get(data, "web_hook"), get(data, "webhook"), Some(data)], Value::Null)
 }
 
 fn webhook_rows(data: &Value) -> Vec<Value> {
@@ -806,7 +806,7 @@ pub async fn redeliver_webhook_event(ctx: &Ctx, a: &Args) -> R {
         let matches: Vec<Value> = event_rows(&event_data)
             .into_iter()
             .filter(|ev| {
-                let owner = coal(&[get(ev, "web_hook_id"), get(ev, "webhook_id")]).unwrap_or(json!(id));
+                let owner = coal_or(&[get(ev, "web_hook_id"), get(ev, "webhook_id")], json!(id));
                 to_number(get(ev, "id")) == event_id as f64 && to_number(Some(&owner)) == id as f64
             })
             .collect();

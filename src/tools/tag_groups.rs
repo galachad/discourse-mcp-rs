@@ -147,7 +147,7 @@ fn state_hash(name: Option<&Value>, tags: &Value, parent: &Value, one_per_topic:
         m.insert("name".into(), n.clone());
     }
     m.insert("tag_ids".into(), Value::Array(tag_ids));
-    m.insert("parent_tag_id".into(), if parent.is_null() { Value::Null } else { coal(&[get(parent, "id")]).unwrap_or(Value::Null) });
+    m.insert("parent_tag_id".into(), if parent.is_null() { Value::Null } else { coal_or(&[get(parent, "id")], Value::Null) });
     if let Some(o) = one_per_topic {
         m.insert("one_per_topic".into(), o.clone());
     }

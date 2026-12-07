@@ -124,7 +124,7 @@ pub fn normalize_group(g: &Value) -> Value {
 }
 
 fn normalize_post_result(data: &Value, fallback_topic: Option<i64>) -> Map<String, Value> {
-    let post = coal(&[get(data, "post")]).unwrap_or_else(|| data.clone());
+    let post = coal_nn(&[get(data, "post")]).unwrap_or_else(|| data.clone());
     let mut m = Map::new();
     insert_some(&mut m, "id", get(&post, "id").cloned());
     let fb = fallback_topic.map(|t| json!(t));
@@ -132,9 +132,9 @@ fn normalize_post_result(data: &Value, fallback_topic: Option<i64>) -> Map<Strin
     insert_some(&mut m, "post_number", coal(&[get(&post, "post_number"), get(data, "post_number")]));
     m.insert(
         "slug".into(),
-        coal(&[get(&post, "topic_slug"), get(data, "topic_slug"), get(data, "slug")]).unwrap_or(Value::Null),
+        coal_or(&[get(&post, "topic_slug"), get(data, "topic_slug"), get(data, "slug")], Value::Null),
     );
-    m.insert("username".into(), coal(&[get(&post, "username"), get(data, "username")]).unwrap_or(Value::Null));
+    m.insert("username".into(), coal_or(&[get(&post, "username"), get(data, "username")], Value::Null));
     m
 }
 
@@ -202,18 +202,18 @@ pub async fn list(ctx: &Ctx, a: &Args) -> R {
                     "slug".into(),
                     match get(t, "slug").filter(|s| truthy(s)) {
                         Some(s) => s.clone(),
-                        None => json!(coal(&[get(t, "id")]).map(|v| js_string(&v)).unwrap_or_default()),
+                        None => json!(coal_nn(&[get(t, "id")]).map(|v| js_string(&v)).unwrap_or_default()),
                     },
                 );
                 m.insert("title".into(), or_else(get(t, "title"), json!("")));
-                m.insert("posts_count".into(), coal(&[get(t, "posts_count")]).unwrap_or(json!(0)));
-                m.insert("reply_count".into(), coal(&[get(t, "reply_count")]).unwrap_or(json!(0)));
+                m.insert("posts_count".into(), coal_or(&[get(t, "posts_count")], json!(0)));
+                m.insert("reply_count".into(), coal_or(&[get(t, "reply_count")], json!(0)));
                 for k in ["created_at", "last_posted_at", "bumped_at", "last_read_post_number"] {
                     m.insert(k.into(), nul(get(t, k)));
                 }
-                m.insert("unread_posts".into(), coal(&[get(t, "unread_posts")]).unwrap_or(json!(0)));
-                m.insert("unseen".into(), coal(&[get(t, "unseen")]).unwrap_or(json!(false)));
-                m.insert("topic_archived".into(), coal(&[get(t, "archived")]).unwrap_or(json!(false)));
+                m.insert("unread_posts".into(), coal_or(&[get(t, "unread_posts")], json!(0)));
+                m.insert("unseen".into(), coal_or(&[get(t, "unseen")], json!(false)));
+                m.insert("topic_archived".into(), coal_or(&[get(t, "archived")], json!(false)));
                 m.insert("message_archived".into(), nul(get(t, "message_archived")));
                 m.insert("notification_level".into(), nul(get(t, "notification_level")));
                 m.insert("recent_participants".into(), Value::Array(participants));
@@ -268,7 +268,7 @@ pub async fn read(ctx: &Ctx, a: &Args) -> R {
                 if posts.len() >= post_limit {
                     break;
                 }
-                let raw = coal(&[get(post, "raw"), get(post, "cooked"), get(post, "excerpt")]).map(|v| js_string(&v)).unwrap_or_default();
+                let raw = coal_nn(&[get(post, "raw"), get(post, "cooked"), get(post, "excerpt")]).map(|v| js_string(&v)).unwrap_or_default();
                 let mut m = Map::new();
                 insert_some(&mut m, "id", get(post, "id").cloned());
                 insert_some(&mut m, "post_number", get(post, "post_number").cloned());
@@ -287,7 +287,7 @@ pub async fn read(ctx: &Ctx, a: &Args) -> R {
         let returned = posts.len() as i64;
         let users: Vec<Value> = arr(path(&topic, &["details", "allowed_users"])).iter().map(normalize_user).collect();
         let groups: Vec<Value> = arr(path(&topic, &["details", "allowed_groups"])).iter().map(normalize_group).collect();
-        let posts_count = coal(&[get(&topic, "posts_count")]).unwrap_or(json!(returned));
+        let posts_count = coal_or(&[get(&topic, "posts_count")], json!(returned));
         let pc_for_more = num(get(&topic, "posts_count")).unwrap_or(0.0);
         let mut out = Map::new();
         out.insert("topic_id".into(), json!(topic_id));
@@ -297,8 +297,8 @@ pub async fn read(ctx: &Ctx, a: &Args) -> R {
         out.insert("subtype".into(), nul(get(&topic, "subtype")));
         out.insert("posts_count".into(), posts_count);
         out.insert("last_read_post_number".into(), nul(get(&topic, "last_read_post_number")));
-        out.insert("topic_archived".into(), coal(&[get(&topic, "archived")]).unwrap_or(json!(false)));
-        out.insert("message_archived".into(), coal(&[get(&topic, "message_archived")]).unwrap_or(json!(false)));
+        out.insert("topic_archived".into(), coal_or(&[get(&topic, "archived")], json!(false)));
+        out.insert("message_archived".into(), coal_or(&[get(&topic, "message_archived")], json!(false)));
         out.insert("allowed_users".into(), Value::Array(users));
         out.insert("allowed_groups".into(), Value::Array(groups));
         out.insert("posts".into(), Value::Array(posts));
@@ -345,7 +345,7 @@ pub async fn create(ctx: &Ctx, a: &Args) -> R {
         let data = client.post_with("/posts.json", body, acting_headers(&author)).await?;
         let mut n = normalize_post_result(&data, None);
         let applied = author_applied(&author, &n);
-        n.insert("title".into(), coal(&[get(&data, "topic_title"), get(&data, "title")]).unwrap_or(json!(title)));
+        n.insert("title".into(), coal_or(&[get(&data, "topic_title"), get(&data, "title")], json!(title)));
         n.insert("requested_author".into(), opt_str(&author));
         n.insert("author_applied".into(), applied);
         Ok(json_response(Value::Object(n)))
@@ -441,7 +441,7 @@ pub async fn invite(ctx: &Ctx, a: &Args) -> R {
                     headers,
                 )
                 .await?;
-            let grp = coal(&[get(&data, "group")]).unwrap_or_else(|| data.clone());
+            let grp = coal_nn(&[get(&data, "group")]).unwrap_or_else(|| data.clone());
             return Ok(json_response(json!({
                 "topic_id": topic_id,
                 "recipient_type": "group",

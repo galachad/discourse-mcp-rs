@@ -22,7 +22,7 @@ fn bounded(v: Option<&Value>) -> Value {
                 json!(s)
             }
         }
-        other => coal(&[other]).unwrap_or(Value::Null),
+        other => coal_or(&[other], Value::Null),
     }
 }
 
@@ -63,7 +63,7 @@ fn normalize_action(a: &Value) -> Value {
         "server_action": value(s, &["server_action"]),
         "client_action": value(s, &["client_action"]),
         "require_reject_reason": value(s, &["require_reject_reason"]),
-        "additional_fields": coal(&[get(a, "additional_fields"), get(a, "fields")]).unwrap_or(json!([])),
+        "additional_fields": coal_or(&[get(a, "additional_fields"), get(a, "fields")], json!([])),
     })
 }
 
@@ -251,7 +251,7 @@ fn normalize_reviewable(r: &Value, root: &Value) -> Value {
     put("claimed_by_id", value(s, &["claimed_by_id"]));
     put("claimed_by", c(&[get(r, "claimed_by")]));
     put("version", value(s, &["version"]));
-    put("editable_fields", coal(&[get(r, "editable_fields")]).unwrap_or(json!([])));
+    put("editable_fields", coal_or(&[get(r, "editable_fields")], json!([])));
     put("histories", Value::Array(histories));
     put("notes", Value::Array(notes));
     put("plugin_fields", bounded_record(get(r, "plugin_fields")));
@@ -548,7 +548,7 @@ pub async fn get_post_revision(ctx: &Ctx, a: &Args) -> R {
         let limit = ctx.max_read();
         let mut m = Map::new();
         m.insert("post_id".into(), json!(post_id));
-        m.insert("revision".into(), coal(&[get(&d, "current_revision"), get(&d, "version")]).unwrap_or(revision.clone()));
+        m.insert("revision".into(), coal_or(&[get(&d, "current_revision"), get(&d, "version")], revision.clone()));
         m.insert("previous_revision".into(), c(&[get(&d, "previous_revision")]));
         m.insert("next_revision".into(), c(&[get(&d, "next_revision")]));
         m.insert("created_at".into(), c(&[get(&d, "created_at")]));
@@ -638,18 +638,18 @@ pub async fn perform_reviewable_action(ctx: &Ctx, a: &Args) -> R {
             body.insert(k.clone(), v.clone());
         }
         let result = client.put(&format!("/review/{id}/perform/{}.json", encode_component(&p)), Value::Object(body)).await?;
-        let pr = coal(&[get(&result, "reviewable_perform_result")]).unwrap_or(result.clone());
+        let pr = coal_or(&[get(&result, "reviewable_perform_result")], result.clone());
         let reviewable_out = if get(&result, "reviewable").is_some_and(truthy) {
             review_context(&result).remove("reviewable").unwrap_or(Value::Null)
         } else {
             Value::Null
         };
         Ok(json_response(json!({
-            "success": coal(&[get(&pr, "success")]).unwrap_or(json!(true)),
+            "success": coal_or(&[get(&pr, "success")], json!(true)),
             "reviewable_id": id,
             "requested_action_id": action_id,
             "performed_action": p,
-            "removed_reviewable_ids": coal(&[get(&pr, "remove_reviewable_ids")]).unwrap_or(json!([])),
+            "removed_reviewable_ids": coal_or(&[get(&pr, "remove_reviewable_ids")], json!([])),
             "version": c(&[get(&pr, "version")]),
             "remaining_reviewable_count": c(&[get(&pr, "reviewable_count")]),
             "unseen_reviewable_count": c(&[get(&pr, "unseen_reviewable_count")]),

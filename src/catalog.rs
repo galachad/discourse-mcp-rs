@@ -417,6 +417,9 @@ fn zod_issue(schema: &Value, prefix: usize, e: &jsonschema::ValidationError) -> 
             "uuid" => "Invalid UUID".into(),
             f => format!("Invalid {f}"),
         },
+        // zod string formats carry their own pattern; report them as the format.
+        K::Pattern { .. } if sub.and_then(|s| s.get("format")).and_then(Value::as_str) == Some("uuid") => "Invalid UUID".into(),
+        K::Pattern { .. } if sub.and_then(|s| s.get("format")).and_then(Value::as_str) == Some("email") => "Invalid email address".into(),
         K::Pattern { pattern } => match pattern.as_str() {
             r"^\d{4}-\d{2}-\d{2}$" => "Expected YYYY-MM-DD".into(),
             r"^\d+$" => "ID must be numeric".into(),

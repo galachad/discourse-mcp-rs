@@ -184,7 +184,7 @@ pub async fn get_group(ctx: &Ctx, a: &Args) -> R {
 }
 
 /// Parsed (zod shape-ordered) settings minus the excluded keys.
-fn shape_ordered(name: &str, a: &Args, exclude: &[&str]) -> Map<String, Value> {
+pub fn shape_ordered(name: &str, a: &Args, exclude: &[&str]) -> Map<String, Value> {
     let mut m = Map::new();
     let Some(props) = crate::catalog::entry(name).and_then(|e| e.input_schema().get("properties")).and_then(Value::as_object) else {
         return m;
@@ -436,13 +436,13 @@ pub async fn list_group_posts(ctx: &Ctx, a: &Args) -> R {
             .iter()
             .map(|c| {
                 json!({
-                    "id": coal(&[get(c, "id")]).unwrap_or(Value::Null),
-                    "name": coal(&[get(c, "name")]).unwrap_or(Value::Null),
-                    "slug": coal(&[get(c, "slug")]).unwrap_or(Value::Null),
+                    "id": coal_or(&[get(c, "id")], Value::Null),
+                    "name": coal_or(&[get(c, "name")], Value::Null),
+                    "slug": coal_or(&[get(c, "slug")], Value::Null),
                 })
             })
             .collect();
-        let next = upstream.last().map(|p| coal(&[get(p, "id")]).unwrap_or(Value::Null)).unwrap_or(Value::Null);
+        let next = upstream.last().map(|p| coal_or(&[get(p, "id")], Value::Null)).unwrap_or(Value::Null);
         Ok(json_response(json!({
             "posts": upstream.iter().map(|p| project_post(p, ctx.max_read(), false)).collect::<Vec<_>>(),
             "categories": categories,

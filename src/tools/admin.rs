@@ -21,7 +21,7 @@ static CREDENTIAL_NAME: LazyLock<Regex> = LazyLock::new(|| {
 static SETTING_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9_]+$").unwrap());
 
 fn setting_name(raw: &Value) -> String {
-    coal(&[get(raw, "setting"), get(raw, "name")]).map(|v| js_string(&v)).unwrap_or_default()
+    coal_nn(&[get(raw, "setting"), get(raw, "name")]).map(|v| js_string(&v)).unwrap_or_default()
 }
 
 pub fn is_blocked_setting(def: &Value) -> bool {
@@ -67,7 +67,7 @@ fn fmt_num(v: &Value) -> String {
 
 pub fn validate_setting_value(def: &Value, value: &Value) -> Option<String> {
     let name = setting_name(def);
-    let ty = coal(&[get(def, "type")]).map(|v| js_string(&v)).unwrap_or_else(|| "string".into()).to_lowercase();
+    let ty = coal_nn(&[get(def, "type")]).map(|v| js_string(&v)).unwrap_or_else(|| "string".into()).to_lowercase();
     let scalar = if value.is_array() { None } else { Some(js_string(value).trim().to_string()) };
     let mut numeric: Option<f64> = None;
     if (ty == "bool" || ty == "boolean")
@@ -115,7 +115,7 @@ pub fn validate_setting_value(def: &Value, value: &Value) -> Option<String> {
         if !valid.is_empty() {
             let allowed: std::collections::HashSet<String> = valid
                 .iter()
-                .map(|i| js_string(&coal(&[get(i, "value"), get(i, "id"), Some(i)]).unwrap_or(Value::Null)))
+                .map(|i| js_string(&coal_or(&[get(i, "value"), get(i, "id"), Some(i)], Value::Null)))
                 .collect();
             let submitted: Vec<Value> = match value {
                 Value::Array(a) => a.clone(),
@@ -136,7 +136,7 @@ fn is_setting_overridden(raw: &Value) -> bool {
     match get(raw, "overridden") {
         Some(Value::Bool(b)) => *b,
         _ => {
-            js_string(&coal(&[get(raw, "value")]).unwrap_or(json!(""))) != js_string(&coal(&[get(raw, "default")]).unwrap_or(json!("")))
+            js_string(&coal_or(&[get(raw, "value")], json!(""))) != js_string(&coal_or(&[get(raw, "default")], json!("")))
         }
     }
 }
@@ -192,7 +192,7 @@ pub fn project_site_setting(raw: &Value, description_limit: usize) -> Value {
     let mut def = raw.as_object().cloned().unwrap_or_default();
     def.insert("setting".into(), json!(setting));
     let blocked = is_blocked_setting(&Value::Object(def));
-    let ty = coal(&[get(raw, "type")]).map(|v| js_string(&v)).unwrap_or_else(|| "string".into()).to_lowercase();
+    let ty = coal_nn(&[get(raw, "type")]).map(|v| js_string(&v)).unwrap_or_else(|| "string".into()).to_lowercase();
     let blocked_type = ["upload", "uploaded_image_list", "uploaded-image-list", "objects"].contains(&ty.as_str());
     let value = get(raw, "value");
     let rc = get(raw, "requires_confirmation");
@@ -201,7 +201,7 @@ pub fn project_site_setting(raw: &Value, description_limit: usize) -> Value {
         "humanized_name": bounded(get(raw, "humanized_name"), 500),
         "description": bounded(get(raw, "description"), description_limit.min(4000)),
         "category": nul(get(raw, "category")),
-        "subcategory": coal(&[get(raw, "subcategory"), get(raw, "primary_area")]).unwrap_or(Value::Null),
+        "subcategory": coal_or(&[get(raw, "subcategory"), get(raw, "primary_area")], Value::Null),
         "plugin": nul(get(raw, "plugin")),
         "type": nul(get(raw, "type")),
         "value": if blocked { Value::Null } else { nul(value) },
@@ -480,7 +480,7 @@ pub async fn update_site_setting(ctx: &Ctx, a: &Args) -> R {
                     };
                     safe.insert(slice_chars(k, 200), vals);
                 }
-                let behavior = slice_chars(&coal(&[get(&def, "depends_behavior")]).map(|v| js_string(&v)).unwrap_or_default(), 100);
+                let behavior = slice_chars(&coal_nn(&[get(&def, "depends_behavior")]).map(|v| js_string(&v)).unwrap_or_default(), 100);
                 return Ok(json_error(
                     "The site setting's declared dependency is not satisfied",
                     Some(json!({
@@ -494,7 +494,7 @@ pub async fn update_site_setting(ctx: &Ctx, a: &Args) -> R {
         if is_blocked_setting(&def) {
             return Ok(json_error("Sensitive settings are outside this tool's scope", Some(json!({ "code": "sensitive_setting_out_of_scope" }))));
         }
-        let ty = coal(&[get(&def, "type")]).map(|v| js_string(&v)).unwrap_or_default().to_lowercase();
+        let ty = coal_nn(&[get(&def, "type")]).map(|v| js_string(&v)).unwrap_or_default().to_lowercase();
         if ["upload", "uploaded_image_list", "uploaded-image-list", "objects"].contains(&ty.as_str()) {
             return Ok(json_error("This setting type is outside this tool's scope", Some(json!({ "code": "unsupported_setting_type" }))));
         }
