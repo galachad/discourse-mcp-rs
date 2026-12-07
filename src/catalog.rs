@@ -325,6 +325,14 @@ fn zod_issues(root: &Value, lookup: &Value, prefix: usize, e: &jsonschema::Valid
         let segs = segs_of(e);
         let union = subschema(lookup, &segs[prefix..]);
         let variants = union.and_then(|u| u.get("anyOf").or_else(|| u.get("oneOf"))).and_then(Value::as_array);
+        // zod `.nullable()` is not a union: a non-null value reports the inner schema's issues.
+        if let Some(vars) = variants
+            && vars.len() == 2
+            && let Some(null_ix) = vars.iter().position(|v| v.get("type") == Some(&Value::String("null".into())) && v.as_object().is_some_and(|m| m.len() == 1))
+        {
+            let other = 1 - null_ix;
+            return context[other].iter().flat_map(|ce| zod_issues(root, &vars[other], segs.len(), ce)).collect();
+        }
         let live: Vec<usize> = (0..context.len()).filter(|i| !context[*i].iter().any(aborting)).collect();
         if let (Some(vars), [only]) = (variants, live.as_slice()) {
             if let Some(var) = vars.get(*only) {

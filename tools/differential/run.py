@@ -47,14 +47,30 @@ def parse_text(o):
             except Exception: pass
     except Exception: pass
     return o
+def first_diff(a,b,path="$"):
+    if type(a)!=type(b): return path
+    if isinstance(a,dict):
+        for k in list(a.keys())+[k for k in b if k not in a]:
+            if k not in a or k not in b: return f"{path}.{k} (missing on one side)"
+            d=first_diff(a[k],b[k],f"{path}.{k}")
+            if d: return d
+        if list(a.keys())!=list(b.keys()): return f"{path} (key order)"
+        return None
+    if isinstance(a,list):
+        for i,(x,y) in enumerate(zip(a,b)):
+            d=first_diff(x,y,f"{path}[{i}]")
+            if d: return d
+        return None if len(a)==len(b) else f"{path} (length {len(a)} vs {len(b)})"
+    return None if a==b else f"{path}: {json.dumps(a)[:300]} vs {json.dumps(b)[:300]}"
 def compare(case):
     (to,tl),(ro,rl)=[run_impl(i,case) for i in ("ts","rs")]
     diffs=[]
     for idx,(a,b) in enumerate(zip(to,ro)):
         if a!=b:
-            diffs.append(("out",idx,case["calls"][idx][0],json.dumps(parse_text(a))[:1500],json.dumps(parse_text(b))[:1500]))
+            diffs.append(("out",idx,case["calls"][idx][0],json.dumps(parse_text(a))[:1500],json.dumps(parse_text(b))[:1500]+"\n    FIRST: "+str(first_diff(a,b))))
+    if case.get("unordered_log"): tl,rl=sorted(tl,key=json.dumps),sorted(rl,key=json.dumps)
     if tl!=rl:
-        diffs.append(("log",None,None,json.dumps(tl)[:3000],json.dumps(rl)[:3000]))
+        diffs.append(("log",None,None,json.dumps(tl)[:3000],json.dumps(rl)[:3000]+"\n    FIRST: "+str(first_diff(tl,rl))))
     return case["name"],diffs,to
 if __name__=="__main__":
     cases=[]

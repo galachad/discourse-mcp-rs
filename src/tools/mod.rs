@@ -1,6 +1,7 @@
 //! Built-in tool handlers, dispatched by tool name.
 
 pub mod activity;
+pub mod ai;
 pub mod admin;
 pub mod ai_custom;
 pub mod analytics;
@@ -17,6 +18,7 @@ pub mod webhooks;
 pub mod workflows;
 pub mod writes;
 
+use serde_json::Value;
 use args::Args;
 
 use crate::ctx::Ctx;
@@ -137,6 +139,17 @@ pub async fn dispatch(ctx: &Ctx, name: &str, a: &Args) -> Option<Out> {
         "discourse_ai_get_topic_summary" => analytics::ai_get_topic_summary(ctx, a).await,
         "discourse_ai_semantic_search" => analytics::ai_semantic_search(ctx, a).await,
         "discourse_ai_list_sentiment_posts" => analytics::ai_list_sentiment_posts(ctx, a).await,
+        "discourse_ai_list_agents" => ai::list_agents(ctx, a).await,
+        "discourse_ai_get_agent" => ai::get_agent(ctx, a).await,
+        "discourse_ai_create_agent" => ai::create_agent(ctx, a).await,
+        "discourse_ai_update_agent" => ai::update_agent(ctx, a).await,
+        "discourse_ai_delete_agent" => ai::delete_agent(ctx, a).await,
+        "discourse_ai_create_agent_user" => ai::create_agent_user(ctx, a).await,
+        "discourse_ai_export_agent" => ai::export_agent(ctx, a).await,
+        "discourse_ai_import_agent" => ai::import_agent(ctx, a).await,
+        "discourse_ai_list_features" => ai::list_features(ctx, a).await,
+        "discourse_ai_get_feature_config" => ai::get_feature_config(ctx, a).await,
+        "discourse_ai_update_feature_config" => ai::update_feature_config(ctx, a).await,
         _ => return None,
     };
     Some(r.unwrap_or_else(|e| text_error(e.to_string())))
@@ -263,6 +276,31 @@ pub fn refine(name: &str, a: &Args) -> Vec<(String, String)> {
                 }
             }
         }
+    }
+    if name.starts_with("discourse_ai_") && name.contains("_agent") {
+        if a.get("id").and_then(Value::as_f64) == Some(0.0) {
+            issues.push(("id".into(), "Agent ID must be nonzero".into()));
+        }
+        if let Some(ids) = a.array("subagent_ids") {
+            for (i, v) in ids.iter().enumerate() {
+                if v.as_f64() == Some(0.0) {
+                    issues.push((format!("subagent_ids[{i}]"), "Agent ID must be nonzero".into()));
+                }
+            }
+            let uniq: std::collections::HashSet<String> = ids.iter().map(crate::js::js_string).collect();
+            if uniq.len() > 20 {
+                issues.push(("subagent_ids".into(), "At most 20 unique subagent IDs are allowed".into()));
+            }
+        }
+    }
+    if name == "discourse_ai_import_agent" {
+        let ok = |k: &str| a.get("bundle").and_then(|b| b.get(k)).is_some_and(Value::is_object);
+        if !ok("agent") && !ok("persona") {
+            issues.push(("bundle".into(), "Agent import bundle must contain an agent or persona object".into()));
+        }
+    }
+    if name == "discourse_ai_update_feature_config" && a.get("settings").and_then(Value::as_object).is_some_and(|m| m.is_empty()) {
+        issues.push(("settings".into(), "Provide at least one setting".into()));
     }
     if name == "discourse_update_theme_translations" {
         let n = a.get("translations").and_then(|v| v.as_object()).map(|m| m.len()).unwrap_or(0);

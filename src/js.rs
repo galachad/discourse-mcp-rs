@@ -452,6 +452,15 @@ pub fn js_key_order(v: &mut Value) {
             }
             m.values_mut().for_each(js_key_order);
         }
+        // JS has one number type: `2.0` parses to the integer 2.
+        Value::Number(n) if n.is_f64() => {
+            if let Some(f) = n.as_f64()
+                && f.fract() == 0.0
+                && f.abs() < 9.007_199_254_740_992e15
+            {
+                *v = Value::from(f as i64);
+            }
+        }
         _ => {}
     }
 }
