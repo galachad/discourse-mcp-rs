@@ -10,7 +10,7 @@ repository = "https://github.com/galachad/discourse-mcp-rs"
 homepage = "https://github.com/galachad/discourse-mcp-rs"
 documentation = "https://docs.rs/discourse-mcp-rs"
 readme = "README.md"
-keywords = ["discourse", "mcp", "model-context-protocol", "llm", "forum"]
+keywords = ["discourse", "mcp", "ai", "llm", "forum"]
 categories = ["command-line-utilities", "web-programming"]
 exclude = [
     "/.github/",
