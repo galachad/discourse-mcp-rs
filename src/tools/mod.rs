@@ -1,0 +1,188 @@
+//! Built-in tool handlers, dispatched by tool name.
+
+pub mod activity;
+pub mod admin;
+pub mod ai_custom;
+pub mod args;
+pub mod core;
+pub mod explorer;
+pub mod groups;
+pub mod pm;
+pub mod projections;
+pub mod themes;
+pub mod webhooks;
+pub mod writes;
+
+use args::Args;
+
+use crate::ctx::Ctx;
+use crate::resp::{Out, text_error};
+
+/// Run a built-in tool. Returns `None` when no handler exists for `name`.
+pub async fn dispatch(ctx: &Ctx, name: &str, a: &Args) -> Option<Out> {
+    let r = match name {
+        "discourse_select_site" => core::select_site(ctx, a).await,
+        "discourse_search" => core::search(ctx, a).await,
+        "discourse_filter_topics" => core::filter_topics(ctx, a).await,
+        "discourse_read_topic" => core::read_topic(ctx, a).await,
+        "discourse_read_post" => core::read_post(ctx, a).await,
+        "discourse_read_topic_posts" => core::read_topic_posts(ctx, a).await,
+        "discourse_search_posts" => core::search_posts(ctx, a).await,
+        "discourse_get_user" => core::get_user(ctx, a).await,
+        "discourse_list_user_posts" => core::list_user_posts(ctx, a).await,
+        "discourse_list_users" => core::list_users(ctx, a).await,
+        "discourse_list_user_actions" => core::list_user_actions(ctx, a).await,
+        "discourse_get_chat_messages" => core::get_chat_messages(ctx, a).await,
+        "discourse_get_draft" => writes::get_draft(ctx, a).await,
+        "discourse_save_draft" => writes::save_draft(ctx, a).await,
+        "discourse_delete_draft" => writes::delete_draft(ctx, a).await,
+        "discourse_create_post" => writes::create_post(ctx, a).await,
+        "discourse_create_topic" => writes::create_topic(ctx, a).await,
+        "discourse_create_category" => writes::create_category(ctx, a).await,
+        "discourse_create_user" => writes::create_user(ctx, a).await,
+        "discourse_update_post" => writes::update_post(ctx, a).await,
+        "discourse_update_topic" => writes::update_topic(ctx, a).await,
+        "discourse_update_user" => writes::update_user(ctx, a).await,
+        "discourse_upload_file" => writes::upload_file(ctx, a).await,
+        "discourse_get_query" => explorer::get_query(ctx, a).await,
+        "discourse_run_query" => explorer::run_query(ctx, a).await,
+        "discourse_create_query" => explorer::create_query(ctx, a).await,
+        "discourse_update_query" => explorer::update_query(ctx, a).await,
+        "discourse_delete_query" => explorer::delete_query(ctx, a).await,
+        "discourse_list_private_messages" => pm::list(ctx, a).await,
+        "discourse_read_private_message" => pm::read(ctx, a).await,
+        "discourse_create_private_message" => pm::create(ctx, a).await,
+        "discourse_reply_private_message" => pm::reply(ctx, a).await,
+        "discourse_invite_to_private_message" => pm::invite(ctx, a).await,
+        "discourse_get_post_replies" => activity::get_post_replies(ctx, a).await,
+        "discourse_list_latest_posts" => activity::list_latest_posts(ctx, a).await,
+        "discourse_get_topic_view_stats" => activity::get_topic_view_stats(ctx, a).await,
+        "discourse_get_user_summary" => activity::get_user_summary(ctx, a).await,
+        "discourse_list_directory_items" => activity::list_directory_items(ctx, a).await,
+        "discourse_list_categories" => admin::list_categories(ctx, a).await,
+        "discourse_list_site_settings" => admin::list_site_settings(ctx, a).await,
+        "discourse_manage_user_activation" => admin::manage_user_activation(ctx, a).await,
+        "discourse_update_site_setting" => admin::update_site_setting(ctx, a).await,
+        "discourse_list_webhooks" => webhooks::list_webhooks(ctx, a).await,
+        "discourse_get_webhook" => webhooks::get_webhook(ctx, a).await,
+        "discourse_create_webhook" => webhooks::create_webhook(ctx, a).await,
+        "discourse_update_webhook" => webhooks::update_webhook(ctx, a).await,
+        "discourse_delete_webhook" => webhooks::delete_webhook(ctx, a).await,
+        "discourse_list_webhook_events" => webhooks::list_webhook_events(ctx, a).await,
+        "discourse_ping_webhook" => webhooks::ping_webhook(ctx, a).await,
+        "discourse_redeliver_webhook_event" => webhooks::redeliver_webhook_event(ctx, a).await,
+        "discourse_list_groups" => groups::list_groups(ctx, a).await,
+        "discourse_get_group" => groups::get_group(ctx, a).await,
+        "discourse_create_group" => groups::create_group(ctx, a).await,
+        "discourse_update_group" => groups::update_group(ctx, a).await,
+        "discourse_delete_group" => groups::delete_group(ctx, a).await,
+        "discourse_list_group_members" => groups::list_group_members(ctx, a).await,
+        "discourse_list_group_membership_requests" => groups::list_group_membership_requests(ctx, a).await,
+        "discourse_invite_group_members_by_email" => groups::invite_group_members_by_email(ctx, a).await,
+        "discourse_handle_group_membership_request" => groups::handle_group_membership_request(ctx, a).await,
+        "discourse_request_group_membership" => groups::request_group_membership(ctx, a).await,
+        "discourse_join_group" => groups::join_or_leave_group(ctx, a, true).await,
+        "discourse_leave_group" => groups::join_or_leave_group(ctx, a, false).await,
+        "discourse_list_group_posts" => groups::list_group_posts(ctx, a).await,
+        n if n.starts_with("discourse_add_group_") || n.starts_with("discourse_remove_group_") => groups::member_mutation(ctx, a, n).await,
+        "discourse_list_themes" => themes::list_themes(ctx, a).await,
+        "discourse_get_theme" => themes::get_theme(ctx, a).await,
+        "discourse_create_theme" => themes::create_theme(ctx, a).await,
+        "discourse_install_theme" => themes::install_theme(ctx, a).await,
+        "discourse_update_theme" => themes::update_theme(ctx, a).await,
+        "discourse_update_theme_fields" => themes::update_theme_fields(ctx, a).await,
+        "discourse_update_theme_setting" => themes::update_theme_setting(ctx, a).await,
+        "discourse_update_theme_translations" => themes::update_theme_translations(ctx, a).await,
+        "discourse_sync_remote_theme" => themes::sync_remote_theme(ctx, a).await,
+        "discourse_upload_theme_asset" => themes::upload_theme_asset(ctx, a).await,
+        "discourse_delete_theme" => themes::delete_theme(ctx, a).await,
+        _ => return None,
+    };
+    Some(r.unwrap_or_else(|e| text_error(e.to_string())))
+}
+
+/// zod `preprocess` steps that run before schema validation.
+pub fn preprocess(name: &str, args: &mut serde_json::Value) -> Vec<String> {
+    let mut blanked = Vec::new();
+    let Some(m) = args.as_object_mut() else { return blanked };
+    // groups/common.ts optionalString(): blank strings become undefined.
+    let blank_to_undefined: &[&str] = match name {
+        "discourse_list_groups" => &["filter", "username"],
+        "discourse_get_group" => &["name"],
+        "discourse_list_group_members" | "discourse_list_group_membership_requests" => &["filter"],
+        _ => &[],
+    };
+    // z.string().trim() transforms.
+    let trimmed: &[&str] = match name {
+        "discourse_list_categories" => &["term"],
+        "discourse_create_theme" | "discourse_update_theme" => &["name"],
+        "discourse_list_groups" => &["filter", "username"],
+        "discourse_get_group" | "discourse_create_group" | "discourse_update_group" => &["name"],
+        "discourse_list_group_members" | "discourse_list_group_membership_requests" => &["name", "filter"],
+        "discourse_request_group_membership" => &["name", "reason"],
+        _ => &[],
+    };
+    // z.array(z.string().trim()...) element transforms.
+    let trimmed_items: &[&str] = match name {
+        "discourse_create_group" => &["owner_usernames", "usernames"],
+        "discourse_invite_group_members_by_email" => &["emails"],
+        n if n.starts_with("discourse_add_group_") || n.starts_with("discourse_remove_group_") => &["usernames", "user_emails"],
+        _ => &[],
+    };
+    for k in trimmed_items {
+        if let Some(serde_json::Value::Array(items)) = m.get_mut(*k) {
+            for it in items.iter_mut() {
+                if let serde_json::Value::String(s) = it {
+                    *s = s.trim().to_string();
+                }
+            }
+        }
+    }
+    for k in trimmed {
+        if let Some(serde_json::Value::String(s)) = m.get_mut(*k) {
+            *s = s.trim().to_string();
+        }
+    }
+    for k in blank_to_undefined {
+        if m.get(*k).and_then(|v| v.as_str()).is_some_and(|s| s.trim().is_empty()) {
+            m.shift_remove(*k);
+            blanked.push(k.to_string());
+        }
+    }
+    blanked
+}
+
+/// zod `refine` checks that run after schema validation, as (path, message).
+pub fn refine(name: &str, a: &Args) -> Vec<(String, String)> {
+    let mut issues = Vec::new();
+    let unique_ids: &[&str] = match name {
+        "discourse_create_webhook" | "discourse_update_webhook" => &["event_type_ids", "category_ids", "tag_ids", "group_ids"],
+        _ => &[],
+    };
+    for k in unique_ids {
+        if let Some(items) = a.array(k) {
+            let mut seen = std::collections::HashSet::new();
+            if !items.iter().all(|v| seen.insert(v.to_string())) {
+                issues.push((k.to_string(), "IDs must be unique".to_string()));
+            }
+        }
+    }
+    if matches!(
+        name,
+        "discourse_get_theme"
+            | "discourse_update_theme"
+            | "discourse_update_theme_fields"
+            | "discourse_update_theme_setting"
+            | "discourse_update_theme_translations"
+    ) && a.i64("theme_id") == Some(0)
+    {
+        issues.push(("theme_id".into(), "ID must be nonzero".into()));
+    }
+    if name == "discourse_update_theme_translations" {
+        let n = a.get("translations").and_then(|v| v.as_object()).map(|m| m.len()).unwrap_or(0);
+        if n == 0 || n > 200 {
+            issues.push(("translations".into(), "translations must contain 1-200 entries".into()));
+        }
+    }
+    issues
+}
