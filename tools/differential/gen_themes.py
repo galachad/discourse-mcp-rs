@@ -1,0 +1,115 @@
+import json, base64
+theme = {"theme": {"id": 7, "name": "Dark", "component": False, "system": False, "default": False, "user_selectable": True,
+  "enabled?": True, "supported?": True, "auto_update": False, "color_scheme_id": 3, "color_scheme": {"id": 3, "name": "cs", "api_key": "x", "colors": [{"name": "a", "hex": "fff"}]},
+  "user": {"id": 1, "username": "admin", "secret_thing": "s"}, "created_at": "2024", "updated_at": "2025",
+  "parent_themes": [{"id": 1, "name": "P"}, "junk"], "child_themes": [{"id": 9, "name": "Kid"}],
+  "remote_theme_id": 4, "remote_theme": {"id": 4, "remote_url": "https://user:pw@github.com/x/y.git", "branch": "main", "local_version": "a", "remote_version": "b", "commits_behind": 2, "is_git?": True, "last_error_text": "", "remote_updated_at": "t"},
+  "theme_fields": [{"name": "scss", "target": "common", "type_id": 1, "value": "body{}" * 3, "error": ""}, {"name": "x", "target": "mobile", "file_path": "a/b", "url": "https://u@x/y", "error": "boom"}],
+  "settings": [{"setting": "flag", "type": "bool", "value": True}, {"name": "objs", "type": "objects", "value": [{"a": 1}]}, {"setting": "txt", "type": "string", "value": "hi"}],
+  "translations": [{"key": "a.b", "value": "x"}], "errors": ["e1", None, "-----BEGIN RSA PRIVATE KEY-----abc-----END RSA PRIVATE KEY-----"]}}
+local = {"theme": {"id": 8, "name": "Local", "component": True, "enabled": True, "theme_fields": [{"name": "head_tag", "target": "common", "value": "<b>" * 9000}] * 8}}
+system = {"theme": {"id": -1, "name": "Foundation", "system": True, "component": False}}
+default = {"theme": {"id": 7, "name": "Dark", "default": True}}
+themes = {"themes": [theme["theme"], local["theme"], system["theme"], {"id": 10, "name": "Comp two", "component": True}]}
+A = ["--toolsets", "all", "--allow_writes"]
+cases = [
+ {"name": "th_list", "rules": [{"path": "admin/themes.json", "body": themes}], "calls": [
+   ["discourse_list_themes", {}], ["discourse_list_themes", {"kind": "component"}], ["discourse_list_themes", {"kind": "theme", "include_system": False}],
+   ["discourse_list_themes", {"query": "DAR", "limit": 1}], ["discourse_list_themes", {"offset": 2, "limit": 1}], ["discourse_list_themes", {"query": ""}]]},
+ {"name": "th_list_bad", "rules": [{"path": "admin/themes.json", "body": {"themes": "nope"}}], "calls": [["discourse_list_themes", {}]]},
+ {"name": "th_list_err", "rules": [{"path": "admin/themes.json", "status": 403, "body": {"errors": ["no"]}}], "calls": [["discourse_list_themes", {}]]},
+ {"name": "th_get", "rules": [{"path": "themes/7.json", "body": theme}, {"path": "themes/8.json", "body": local}, {"path": "themes/5.json", "status": 404, "body": {"errors": ["nf"]}}], "calls": [
+   ["discourse_get_theme", {"theme_id": 7}], ["discourse_get_theme", {"theme_id": 7, "include_field_values": True}], ["discourse_get_theme", {"theme_id": 8, "include_field_values": True}],
+   ["discourse_get_theme", {"theme_id": 5}], ["discourse_get_theme", {"theme_id": 0}], ["discourse_get_theme", {"theme_id": -3}]]},
+ {"name": "th_create", "rules": [{"method": "POST", "path": "admin/themes.json", "body": {"theme": {"id": 11, "name": "N", "default": True}}}], "calls": [
+   ["discourse_create_theme", {"name": "  N  "}],
+   ["discourse_create_theme", {"name": "N", "component": True, "set_default": False}],
+   ["discourse_create_theme", {"name": "N", "set_default": True}],
+   ["discourse_create_theme", {"name": "N", "set_default": True, "confirm_set_default": True, "user_selectable": False, "color_scheme_id": None}],
+   ["discourse_create_theme", {"name": "N", "fields": [{"target": "common", "name": "scss", "value": "a{}"}]}],
+   ["discourse_create_theme", {"name": "N", "confirm_code_execution": True, "fields": [{"target": "common", "name": "scss", "value": "a{}", "type": "scss"}, {"target": "common", "name": "f", "upload_id": 3, "type": "upload"}, {"target": "mobile", "name": "x", "operation": "delete"}]}],
+   ["discourse_create_theme", {"name": "N", "confirm_code_execution": True, "fields": [{"target": "common", "name": "scss", "value": ""}]}],
+   ["discourse_create_theme", {"name": "   "}]]},
+ {"name": "th_create_fail", "rules": [{"method": "POST", "path": "admin/themes.json", "status": 422, "body": {"errors": ["bad https://a:b@x.y/z", 5], "error_type": "invalid"}}], "calls": [["discourse_create_theme", {"name": "N"}]]},
+ {"name": "th_create_500", "rules": [{"method": "POST", "path": "admin/themes.json", "status": 500, "body": {}}], "calls": [["discourse_create_theme", {"name": "N"}]]},
+ {"name": "th_install", "rules": [{"method": "POST", "path": "themes/import.json", "status": 201, "body": {"theme": {"id": 12, "name": "Imp", "remote_theme_id": 2, "remote_theme": {"last_error_text": "x", "is_git": False}}}}], "calls": [
+   ["discourse_install_theme", {"source": {"kind": "repository", "remote_url": " https://github.com/a/b "}}],
+   ["discourse_install_theme", {"source": {"kind": "repository", "remote_url": "git@github.com:a/b.git", "branch": "dev", "force_placeholder": True}}],
+   ["discourse_install_theme", {"source": {"kind": "repository", "remote_url": "git@github.com:a/b.git", "force_placeholder": True}, "confirm_force_placeholder": True}],
+   ["discourse_install_theme", {"source": {"kind": "repository", "remote_url": "file:///etc"}}],
+   ["discourse_install_theme", {"source": {"kind": "repository", "remote_url": "https://u:p@github.com/a"}}],
+   ["discourse_install_theme", {"source": {"kind": "repository", "remote_url": "nothing"}}],
+   ["discourse_install_theme", {"source": {"kind": "repository", "remote_url": "a\tb"}}],
+   ["discourse_install_theme", {"source": {"kind": "archive", "archive_data": {"filename": "x/t.zip", "base64": base64.b64encode(b"PK zip").decode()}}}],
+   ["discourse_install_theme", {"source": {"kind": "archive", "archive_data": {"filename": "x/t.zip", "base64": base64.b64encode(b"PK zip").decode()}}, "confirm_run_migrations": True}],
+   ["discourse_install_theme", {"source": {"kind": "archive", "archive_data": {"filename": "t.TGZ", "base64": base64.b64encode(b"gz").decode()}, "run_migrations": False, "replace_theme_id": 7, "component_update_mode": "sync"}, "confirm_replace": True}],
+   ["discourse_install_theme", {"source": {"kind": "archive", "archive_data": {"filename": "t.rar", "base64": "AAAA"}, "run_migrations": False}}],
+   ["discourse_install_theme", {"source": {"kind": "archive", "archive_data": {"filename": "t.zip", "base64": "!!notb64"}, "run_migrations": False}}],
+   ["discourse_install_theme", {"source": {"kind": "archive", "archive_path": "/etc/passwd", "run_migrations": False}}]]},
+ {"name": "th_update", "rules": [{"method": "GET", "path": "themes/7.json", "body": theme}, {"method": "GET", "path": "themes/8.json", "body": local},
+    {"method": "GET", "path": "themes/-1.json", "body": system},
+    {"method": "PUT", "path": "themes/", "body": {"theme": {"id": 7, "name": "New", "default": True, "user_selectable": False, "child_themes": [{"id": 9}, {"id": "q"}], "enabled": True}}}], "calls": [
+   ["discourse_update_theme", {"theme_id": 7}],
+   ["discourse_update_theme", {"theme_id": 7, "name": " New ", "expected_name": "Nope"}],
+   ["discourse_update_theme", {"theme_id": 7, "name": " New ", "expected_name": "Dark", "user_selectable": True, "color_scheme_id": None}],
+   ["discourse_update_theme", {"theme_id": 7, "set_default": True}],
+   ["discourse_update_theme", {"theme_id": 7, "set_default": True, "confirm_default_change": True, "child_theme_ids": [9], "confirm_component_graph_replace": True}],
+   ["discourse_update_theme", {"theme_id": 7, "enabled": False}],
+   ["discourse_update_theme", {"theme_id": 8, "user_selectable": True}],
+   ["discourse_update_theme", {"theme_id": 8, "enabled": True, "parent_theme_ids": [7], "confirm_component_graph_replace": True}],
+   ["discourse_update_theme", {"theme_id": -1, "name": "x", "auto_update": True}],
+   ["discourse_update_theme", {"theme_id": -1, "user_selectable": True}]]},
+ {"name": "th_fields", "rules": [{"method": "GET", "path": "themes/7.json", "body": theme}, {"method": "GET", "path": "themes/8.json", "body": local},
+    {"method": "GET", "path": "themes/-1.json", "body": system}, {"method": "PUT", "path": "themes/8", "body": local}], "calls": [
+   ["discourse_update_theme_fields", {"theme_id": 8, "expected_theme_name": "x", "confirm_code_execution": True, "fields": [{"target": "common", "name": "scss", "value": "a"}]}],
+   ["discourse_update_theme_fields", {"theme_id": 7, "expected_theme_name": "Dark", "confirm_code_execution": True, "fields": [{"target": "common", "name": "scss", "value": "a"}]}],
+   ["discourse_update_theme_fields", {"theme_id": -1, "expected_theme_name": "Foundation", "confirm_code_execution": True, "fields": [{"target": "common", "name": "scss", "value": "a"}]}],
+   ["discourse_update_theme_fields", {"theme_id": 8, "expected_theme_name": "Local", "confirm_code_execution": True, "fields": [{"target": "common", "name": "scss", "value": "a", "type": "scss"}, {"target": "mobile", "name": "h", "operation": "delete"}]}],
+   ["discourse_update_theme_fields", {"theme_id": 8, "expected_theme_name": "Local", "fields": [{"target": "common", "name": "scss", "value": "a"}]}],
+   ["discourse_update_theme_fields", {"theme_id": 8, "expected_theme_name": "Local", "confirm_code_execution": True, "fields": []}]]},
+ {"name": "th_setting", "rules": [{"method": "GET", "path": "themes/7.json", "body": theme}, {"method": "GET", "path": "themes/-1.json", "body": system},
+    {"method": "GET", "path": "themes/5.json", "status": 404, "body": {}},
+    {"method": "PUT", "path": "setting.json", "body": {"flag": "false", "txt": "yo", "objs": [{"a": 2}]}}], "calls": [
+   ["discourse_update_theme_setting", {"theme_id": 7, "name": "flag"}],
+   ["discourse_update_theme_setting", {"theme_id": 7, "name": "flag", "operation": "revert", "value": 1}],
+   ["discourse_update_theme_setting", {"theme_id": 7, "name": "flag", "operation": "revert"}],
+   ["discourse_update_theme_setting", {"theme_id": 7, "name": "flag", "operation": "revert", "confirm_revert": True}],
+   ["discourse_update_theme_setting", {"theme_id": 7, "name": "flag", "value": "yes"}],
+   ["discourse_update_theme_setting", {"theme_id": 7, "name": "flag", "value": False}],
+   ["discourse_update_theme_setting", {"theme_id": 7, "name": "flag", "value": None}],
+   ["discourse_update_theme_setting", {"theme_id": 7, "name": "objs", "value": "s"}],
+   ["discourse_update_theme_setting", {"theme_id": 7, "name": "objs", "value": [{"a": 2}], "expected_current_value": [{"a": 1}]}],
+   ["discourse_update_theme_setting", {"theme_id": 7, "name": "txt", "value": "yo", "expected_current_value": "no"}],
+   ["discourse_update_theme_setting", {"theme_id": 7, "name": "nope", "value": 1}],
+   ["discourse_update_theme_setting", {"theme_id": -1, "name": "flag", "value": True}],
+   ["discourse_update_theme_setting", {"theme_id": 5, "name": "flag", "value": True}]]},
+ {"name": "th_trans", "rules": [{"method": "GET", "path": "themes/7.json$", "body": theme}, {"method": "GET", "path": "translations/pt_BR", "body": {"translations": [{"key": "a.b", "value": "old"}, {"key": "c", "value": "z"}, {"value": 1}]}},
+    {"method": "PUT", "path": "themes/7", "body": {"theme": {"translations": [{"key": "a.b", "value": "new"}]}}}], "calls": [
+   ["discourse_update_theme_translations", {"theme_id": 7, "locale": "pt_BR", "expected_theme_name": "Dark", "confirm_translation_replacement": True, "translations": {"a.b": "new", "c": "q"}}],
+   ["discourse_update_theme_translations", {"theme_id": 7, "locale": "pt_BR", "expected_theme_name": "Dark", "confirm_translation_replacement": True, "translations": {"zz": "new", "1": "q"}}],
+   ["discourse_update_theme_translations", {"theme_id": 7, "locale": "pt_BR", "expected_theme_name": "Nope", "confirm_translation_replacement": True, "translations": {"a.b": "x"}}],
+   ["discourse_update_theme_translations", {"theme_id": 7, "locale": "pt_BR", "expected_theme_name": "Dark", "confirm_translation_replacement": True, "translations": {}}]]},
+ {"name": "th_sync", "rules": [{"method": "GET", "path": "themes/7.json", "body": theme}, {"method": "GET", "path": "themes/8.json", "body": local},
+    {"method": "PUT", "path": "themes/7", "body": {"theme": dict(theme["theme"], remote_theme={"id": 4, "remote_url": "https://github.com/x/y.git", "local_version": "b", "remote_version": "b", "commits_behind": 0, "is_git?": True})}}], "calls": [
+   ["discourse_sync_remote_theme", {"theme_id": 7, "action": "check"}],
+   ["discourse_sync_remote_theme", {"theme_id": 7, "action": "update"}],
+   ["discourse_sync_remote_theme", {"theme_id": 7, "action": "update", "confirm_external_code": True, "confirm_run_migrations": True}],
+   ["discourse_sync_remote_theme", {"theme_id": 7, "action": "check", "expected_remote_url": "x"}],
+   ["discourse_sync_remote_theme", {"theme_id": 8, "action": "check"}]]},
+ {"name": "th_asset", "rules": [{"method": "POST", "path": "upload_asset", "status": 201, "body": {"upload_id": 55}}], "calls": [
+   ["discourse_upload_theme_asset", {"file_data": base64.b64encode(b"\x89PNG").decode(), "filename": "dir/a.PNG"}],
+   ["discourse_upload_theme_asset", {"file_data": "AAAA"}],
+   ["discourse_upload_theme_asset", {}],
+   ["discourse_upload_theme_asset", {"file_path": "/etc/hosts"}]]},
+ {"name": "th_asset_bad", "rules": [{"method": "POST", "path": "upload_asset", "status": 201, "body": {"upload_id": 1.5}}], "calls": [
+   ["discourse_upload_theme_asset", {"file_data": "AAAA", "filename": "f.woff2"}]]},
+ {"name": "th_delete", "rules": [{"method": "GET", "path": "themes/7.json", "body": theme}, {"method": "GET", "path": "themes/9.json", "body": default},
+    {"method": "GET", "path": "themes/-1.json", "body": system}, {"method": "DELETE", "path": "themes/7", "status": 204}], "calls": [
+   ["discourse_delete_theme", {"theme_id": 7, "expected_theme_name": "Dark", "confirm_delete": True}],
+   ["discourse_delete_theme", {"theme_id": 7, "expected_theme_name": "Darkx", "confirm_delete": True}],
+   ["discourse_delete_theme", {"theme_id": 9, "expected_theme_name": "Dark", "confirm_delete": True}],
+   ["discourse_delete_theme", {"theme_id": -1, "expected_theme_name": "Foundation", "confirm_delete": True}]]},
+ {"name": "th_ro", "args": ["--toolsets", "all"], "rules": [], "calls": [["tools/list", {}]]},
+ {"name": "th_noauth", "auth": "none", "rules": [], "calls": [["discourse_list_themes", {}], ["discourse_delete_theme", {"theme_id": 7, "expected_theme_name": "Dark", "confirm_delete": True}]]},
+]
+json.dump(cases, open("cases_themes.json", "w"))

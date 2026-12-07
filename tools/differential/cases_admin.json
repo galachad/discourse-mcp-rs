@@ -1,0 +1,22 @@
+[
+ {"name":"adm_cats","calls":[["discourse_list_categories",{}],["discourse_list_categories",{"term":"  gen ","max_pages":2}],["discourse_list_categories",{"term":"   "}]]},
+ {"name":"adm_cats_bad","rules":[{"path":"categor","body":{"category_list":{"categories":[{"id":3,"name":"G","slug":"g","read_restricted":"no","topic_count":1.5}]}}}],"calls":[["discourse_list_categories",{}]]},
+ {"name":"adm_settings","calls":[["discourse_list_site_settings",{}],["discourse_list_site_settings",{"categories":[" required ",""],"plugin":" p ","names":["title","x"],"overridden_only":true,"offset":0,"limit":1}]],"rules":[{"path":"site_settings","body":{"site_settings":[{"setting":"title","value":"A","default":"B","type":"string","valid_values":[{"name":"n","value":"v","extra":1},"s",[1]],"depends_on_values":{"x":[1,"a"],"y":"z"},"requires_confirmation":"simple"},{"setting":"api_key_x","value":"secret","default":""},{"name":"title","value":"dup","default":"dup"},{"setting":"logo","type":"upload","value":null,"overridden":true}]}}]},
+ {"name":"adm_activation","calls":[["discourse_manage_user_activation",{"username":"a b","action":"activate_and_approve","confirm":true}],["discourse_manage_user_activation",{"username":"a","action":"deactivate","confirm":false}]]},
+ {"name":"adm_activation_err","rules":[{"path":"approve","status":422,"body":{"errors":["nope"],"error_type":"invalid"}}],"calls":[["discourse_manage_user_activation",{"username":"a","action":"activate_and_approve","confirm":true}]]},
+ {"name":"ss_update_ok","rules":[{"path":"^/admin/site_settings.json","body":{"site_settings":[{"setting":"max_x","value":"5","default":"3","type":"integer","min":1,"max":10}]},"once":true},{"method":"PUT","path":"site_settings/max_x","body":{}},{"path":"^/admin/site_settings.json","body":{"site_settings":[{"setting":"max_x","value":"7","default":"3","type":"integer","min":1,"max":10}]}}],"calls":[["discourse_update_site_setting",{"setting":"max_x","operation":"set","value":7,"expected_current_value":"5","confirm_change":true}]]},
+ {"name":"ss_update_variants","rules":[{"path":"^/admin/site_settings.json","body":{"site_settings":[{"setting":"max_x","value":"5","default":"3","type":"integer","min":1,"max":10},{"setting":"flag","value":true,"type":"bool","requires_confirmation":true},{"setting":"pick","value":"a","type":"enum","valid_values":[{"value":"a"},{"value":"b"}]},{"setting":"dep","value":"1","type":"string","depends_on":["flag2","Bad Name"],"depends_on_values":{"flag2":["x"]},"depends_behavior":"hidden"},{"setting":"flag2","value":"y"},{"setting":"s_token","value":"t"},{"setting":"img","type":"upload","value":""}]}}],
+  "calls":[["discourse_update_site_setting",{"setting":"max_x","operation":"set","value":70,"expected_current_value":"5","confirm_change":true}],
+   ["discourse_update_site_setting",{"setting":"max_x","operation":"set","value":"x","expected_current_value":"5","confirm_change":true}],
+   ["discourse_update_site_setting",{"setting":"max_x","operation":"set","value":5,"expected_current_value":"5","confirm_change":true}],
+   ["discourse_update_site_setting",{"setting":"max_x","operation":"set","value":5,"expected_current_value":"6","confirm_change":true}],
+   ["discourse_update_site_setting",{"setting":"max_x","operation":"set","expected_current_value":"5","confirm_change":true}],
+   ["discourse_update_site_setting",{"setting":"max_x","operation":"reset_to_default","value":1,"expected_current_value":"5","confirm_change":true}],
+   ["discourse_update_site_setting",{"setting":"flag","operation":"set","value":false,"expected_current_value":true,"confirm_change":true}],
+   ["discourse_update_site_setting",{"setting":"pick","operation":"set","value":"c","expected_current_value":"a","confirm_change":true}],
+   ["discourse_update_site_setting",{"setting":"dep","operation":"set","value":"2","expected_current_value":"1","confirm_change":true}],
+   ["discourse_update_site_setting",{"setting":"s_token","operation":"set","value":"2","expected_current_value":"t","confirm_change":true}],
+   ["discourse_update_site_setting",{"setting":"img","operation":"set","value":"2","expected_current_value":"","confirm_change":true}],
+   ["discourse_update_site_setting",{"setting":"nope","operation":"set","value":"2","expected_current_value":"","confirm_change":true}],
+   ["discourse_update_site_setting",{"setting":"max_x","operation":"reset_to_default","expected_current_value":"5","confirm_change":true}]]}
+]
