@@ -1,0 +1,447 @@
+{
+ "sections": {
+  "overview": {
+   "summary": "Author synchronous MiniRacer JavaScript with invoke(parameters); retrieve focused topics before writing, test representative cases, then attach the tool to an agent.",
+   "apis": [],
+   "constraints": [
+    "No async/await, promises, browser fetch, Node modules, window, document, or supported console/logger API."
+   ],
+   "security_warnings": [
+    "Admin-authored tools may be triggered by non-admin users through an agent; design authorization for the invoking context.",
+    "Never return credentials, private content, system prompts, or unrestricted staff-visible records."
+   ],
+   "examples": [
+    "function invoke(parameters) { return { echoed: parameters.message }; }\nfunction details() { return \"Echoed a message\"; }"
+   ]
+  },
+  "entrypoints": {
+   "summary": "Synchronous script entrypoints",
+   "apis": [
+    {
+     "signature": "invoke(parameters)",
+     "required": true,
+     "returns": "JSON-serializable string, number, boolean, object, array, or null"
+    },
+    {
+     "signature": "details()",
+     "required": false,
+     "returns": "short detail string shown after invocation"
+    },
+    {
+     "signature": "customSystemMessage()",
+     "required": false,
+     "returns": "string or null",
+     "behavior": "called during prompt assembly; may use context, discourse, and index"
+    },
+    {
+     "signature": "customContext()",
+     "required": false,
+     "advanced": true,
+     "version_sensitive": true,
+     "behavior": "runtime-supported but not documented in the current preamble"
+    }
+   ],
+   "constraints": [
+    "Scripts and all bridge calls are synchronous."
+   ],
+   "security_warnings": [
+    "Admin-authored tools may be triggered by non-admin users through an agent; design authorization for the invoking context.",
+    "Never return credentials, private content, system prompts, or unrestricted staff-visible records."
+   ],
+   "examples": []
+  },
+  "parameters": {
+   "summary": "Declared fields become the LLM tool signature and are ordinary JavaScript properties",
+   "apis": [
+    {
+     "types": [
+      "string",
+      "number",
+      "boolean",
+      "array"
+     ],
+     "fields": [
+      "name",
+      "type",
+      "description",
+      "required",
+      "enum?"
+     ]
+    }
+   ],
+   "constraints": [
+    "enum must be non-empty and unique.",
+    "The admin API does not currently persist preset item_type.",
+    "Validate runtime assumptions because test requests may omit values."
+   ],
+   "security_warnings": [],
+   "examples": [
+    "const query = parameters.query;"
+   ]
+  },
+  "http": {
+   "summary": "Synchronous backend-proxied HTTP requests",
+   "apis": [
+    "http.get(url, options?)",
+    "http.post(url, options?)",
+    "http.put(url, options?)",
+    "http.patch(url, options?)",
+    "http.delete(url, options?)",
+    {
+     "options": {
+      "headers": "object",
+      "body": "string (use JSON.stringify)",
+      "base64Encode": "advanced/version-sensitive boolean"
+     },
+     "returns": "{ status, body }"
+    }
+   ],
+   "constraints": [
+    "Maximum 20 calls per invocation.",
+    "Inspect status explicitly; non-2xx responses do not automatically throw."
+   ],
+   "security_warnings": [
+    "Admin-authored tools may be triggered by non-admin users through an agent; design authorization for the invoking context.",
+    "Never return credentials, private content, system prompts, or unrestricted staff-visible records.",
+    "Requests originate from the Discourse server and are SSRF/exfiltration-sensitive. Hard-code or validate destinations; never concatenate an untrusted URL blindly."
+   ],
+   "examples": [
+    "const res = http.post(url, { headers: { \"Content-Type\": \"application/json\" }, body: JSON.stringify(payload) });"
+   ]
+  },
+  "llm": {
+   "summary": "Use the configured runner LLM synchronously",
+   "apis": [
+    "llm.truncate(text, length) -> string",
+    {
+     "signature": "llm.generate(prompt, options?)",
+     "prompt": "string or { messages: [{ type, content }] }",
+     "options": [
+      "json",
+      "response_format",
+      "temperature",
+      "top_p",
+      "max_tokens",
+      "thinking_effort",
+      "stop_sequences"
+     ],
+     "returns": "string or parsed JSON; json:true falls back to the original string if parsing fails"
+    }
+   ],
+   "constraints": [
+    "Requires an available runner LLM."
+   ],
+   "security_warnings": [
+    "Admin-authored tools may be triggered by non-admin users through an agent; design authorization for the invoking context.",
+    "Never return credentials, private content, system prompts, or unrestricted staff-visible records."
+   ],
+   "examples": []
+  },
+  "rag": {
+   "summary": "Search only RAG documents attached to this custom tool",
+   "apis": [
+    "index.search(query, { filenames?, limit? }) -> Array<{ fragment, metadata }>",
+    "index.getFile(exactFilename) -> string | null"
+   ],
+   "constraints": [
+    "Search defaults to 10 and is capped at 200 fragments.",
+    "Full files are capped at 500,000 characters and append a truncation marker."
+   ],
+   "security_warnings": [
+    "Admin-authored tools may be triggered by non-admin users through an agent; design authorization for the invoking context.",
+    "Never return credentials, private content, system prompts, or unrestricted staff-visible records."
+   ],
+   "examples": []
+  },
+  "uploads": {
+   "summary": "Create and read Discourse uploads",
+   "apis": [
+    "upload.create(filename, base64Content) -> { id, url, short_url } | { error }",
+    "upload.getUrl(uploadShortUrl) -> string | null",
+    "upload.getBase64(uploadIdOrShortUrl, maxPixels?) -> string | null"
+   ],
+   "constraints": [
+    "Visibility and secure-upload behavior vary by method and invocation context."
+   ],
+   "security_warnings": [
+    "Admin-authored tools may be triggered by non-admin users through an agent; design authorization for the invoking context.",
+    "Never return credentials, private content, system prompts, or unrestricted staff-visible records."
+   ],
+   "examples": []
+  },
+  "chain": {
+   "summary": "Control final bot output",
+   "apis": [
+    "chain.setCustomRaw(raw) -> void",
+    {
+     "signature": "chain.streamCustomRaw(raw)",
+     "advanced": true,
+     "version_sensitive": true
+    }
+   ],
+   "constraints": [
+    "setCustomRaw changes subsequent response behavior; it does not abort the current JavaScript function."
+   ],
+   "security_warnings": [
+    "Admin-authored tools may be triggered by non-admin users through an agent; design authorization for the invoking context.",
+    "Never return credentials, private content, system prompts, or unrestricted staff-visible records.",
+    "Custom raw is user-visible Markdown; avoid unsafe interpolation."
+   ],
+   "examples": []
+  },
+  "secrets": {
+   "summary": "Read credentials only through declared aliases bound to AiSecret records",
+   "apis": [
+    "secrets.get(alias) -> string"
+   ],
+   "constraints": [
+    "Throws for undeclared, unbound, or missing secrets."
+   ],
+   "security_warnings": [
+    "Admin-authored tools may be triggered by non-admin users through an agent; design authorization for the invoking context.",
+    "Never return credentials, private content, system prompts, or unrestricted staff-visible records.",
+    "Never place secret values in parameters, source, outputs, logs, or import/export bundles."
+   ],
+   "examples": []
+  },
+  "discourse": {
+   "summary": "Privileged selected-site API",
+   "apis": [
+    {
+     "reads": [
+      "discourse.baseUrl",
+      "discourse.search(params) -> search result",
+      "discourse.filterTopics({ q, limit?, page?, with_private? }) -> { query, page, limit, topics }",
+      "discourse.getPost(id) -> post | null",
+      "discourse.getTopic(id) -> topic | null",
+      "discourse.getUser(idOrUsername) -> user | null"
+     ]
+    },
+    {
+     "writes": [
+      "discourse.createChatMessage({ channel_name, username, message })",
+      "discourse.createStagedUser(params)",
+      "discourse.createTopic(params)",
+      "discourse.createPost(params)",
+      "discourse.editPost(postId, raw, options?)",
+      "discourse.editTopic(topicId, updates, options?)",
+      "discourse.setTags(topicId, tags, options?) (compatibility alias)"
+     ]
+    },
+    {
+     "agent_calls": [
+      "discourse.getAgent(name) -> { respondTo(params) } | null",
+      "discourse.updateAgent(name, attributes)"
+     ]
+    },
+    {
+     "custom_fields": [
+      "discourse.getCustomField(type, id, key) -> string | null",
+      "discourse.setCustomField(type, id, key, value) -> { success, key, value }"
+     ]
+    }
+   ],
+   "constraints": [
+    "Custom-field key/value limits are 256/1,024 characters."
+   ],
+   "security_warnings": [
+    "Admin-authored tools may be triggered by non-admin users through an agent; design authorization for the invoking context.",
+    "Never return credentials, private content, system prompts, or unrestricted staff-visible records.",
+    "getPost, getTopic, getUser, and getAgent use SystemUser-level visibility and may expose PMs, email/IP data, or staff-only content.",
+    "search and filterTopics are public by default; with_private: true elevates visibility.",
+    "Writes use the named user's Guardian, but staged users can be effectively privileged. Validate untrusted usernames.",
+    "createStagedUser, updateAgent, and arbitrary custom-field access are high-impact capabilities."
+   ],
+   "examples": []
+  },
+  "context": {
+   "summary": "Invocation-dependent post, topic, PM, chat, automation, user, and site context",
+   "apis": [
+    {
+     "common": [
+      "site_url",
+      "site_title",
+      "site_description"
+     ],
+     "post_or_pm": [
+      "post_id",
+      "topic_id",
+      "private_message",
+      "participants",
+      "username",
+      "user_id"
+     ],
+     "chat": [
+      "message_id",
+      "channel_id",
+      "username"
+     ],
+     "automation": [
+      "post_id",
+      "topic_id",
+      "username",
+      "user_id",
+      "feature_name",
+      "feature_context"
+     ]
+    }
+   ],
+   "constraints": [
+    "Presence varies by invocation source; test-modal context is not equivalent to production bot/chat/automation context. Check IDs before use."
+   ],
+   "security_warnings": [
+    "Admin-authored tools may be triggered by non-admin users through an agent; design authorization for the invoking context.",
+    "Never return credentials, private content, system prompts, or unrestricted staff-visible records."
+   ],
+   "examples": []
+  },
+  "crypto": {
+   "summary": "Synchronous OpenSSL-backed crypto bridge, not Web Crypto",
+   "apis": [
+    {
+     "hmac": [
+      "hmacSha256",
+      "hmacSha1",
+      "hmacSha256Base64",
+      "hmacSha1Base64",
+      "hmacSha256Bytes",
+      "hmacSha1Bytes"
+     ],
+     "hashes": [
+      "sha256",
+      "sha1",
+      "md5",
+      "sha256Base64",
+      "sha1Base64",
+      "md5Base64",
+      "sha256Bytes",
+      "sha1Bytes"
+     ],
+     "rsa": [
+      "signRsaSha256",
+      "signRsaSha1"
+     ],
+     "encoding": [
+      "base64Encode",
+      "base64Decode",
+      "base64UrlEncode",
+      "base64UrlDecode"
+     ],
+     "random": [
+      "randomBytes"
+     ]
+    }
+   ],
+   "constraints": [
+    "Input is capped at 10 MB per call; randomBytes length is 1–1024.",
+    "String/Uint8Array support and return types vary by method."
+   ],
+   "security_warnings": [
+    "Admin-authored tools may be triggered by non-admin users through an agent; design authorization for the invoking context.",
+    "Never return credentials, private content, system prompts, or unrestricted staff-visible records."
+   ],
+   "examples": []
+  },
+  "limits": {
+   "summary": "Current upstream limits are version-sensitive",
+   "apis": [
+    "sleep(milliseconds) -> void (blocking synchronous helper)"
+   ],
+   "constraints": [
+    "Script source: 100,000 characters.",
+    "JavaScript processing timeout: about 2,000 ms; bridge time pauses the timer, so this is not wall-clock time.",
+    "V8 memory: 10 MB.",
+    "Ruby interop marshal depth: 20.",
+    "HTTP calls: 20.",
+    "sleep(milliseconds): 30 calls, each at most 60,000 ms.",
+    "Crypto input: 10 MB; random bytes: 1–1024.",
+    "RAG search: default 10, maximum 200.",
+    "Full RAG file: 500,000 characters plus truncation marker.",
+    "Custom-field key/value: 256/1,024 characters."
+   ],
+   "security_warnings": [
+    "Admin-authored tools may be triggered by non-admin users through an agent; design authorization for the invoking context.",
+    "Never return credentials, private content, system prompts, or unrestricted staff-visible records."
+   ],
+   "examples": []
+  },
+  "security": {
+   "summary": "Mandatory threat model for scripted tools",
+   "apis": [],
+   "constraints": [
+    "Scripts run in a restricted V8 environment but bridges deliberately grant powerful server-side capabilities.",
+    "Use try/catch around expected bridge failures and inspect HTTP status codes."
+   ],
+   "security_warnings": [
+    "Admin-authored tools may be triggered by non-admin users through an agent; design authorization for the invoking context.",
+    "Never return credentials, private content, system prompts, or unrestricted staff-visible records.",
+    "getPost, getTopic, getUser, and getAgent use SystemUser-level visibility and may expose PMs, email/IP data, or staff-only content.",
+    "search and filterTopics are public by default; with_private: true elevates visibility.",
+    "Writes use the named user's Guardian, but staged users can be effectively privileged. Validate untrusted usernames.",
+    "createStagedUser, updateAgent, and arbitrary custom-field access are high-impact capabilities.",
+    "Backend-proxied HTTP can reach server-network destinations.",
+    "No console/logger API is supported; diagnostics must be bounded and non-sensitive.",
+    "chain.setCustomRaw renders user-visible Markdown."
+   ],
+   "examples": []
+  }
+ },
+ "known_bridge_methods": [
+  "http.get",
+  "http.post",
+  "http.put",
+  "http.patch",
+  "http.delete",
+  "llm.truncate",
+  "llm.generate",
+  "index.search",
+  "index.getFile",
+  "upload.create",
+  "upload.getUrl",
+  "upload.getBase64",
+  "chain.setCustomRaw",
+  "chain.streamCustomRaw",
+  "secrets.get",
+  "discourse.search",
+  "discourse.filterTopics",
+  "discourse.getPost",
+  "discourse.getTopic",
+  "discourse.getUser",
+  "discourse.getAgent",
+  "discourse.updateAgent",
+  "discourse.createChatMessage",
+  "discourse.createStagedUser",
+  "discourse.createTopic",
+  "discourse.createPost",
+  "discourse.editPost",
+  "discourse.editTopic",
+  "discourse.setTags",
+  "discourse.getCustomField",
+  "discourse.setCustomField",
+  "crypto.hmacSha256",
+  "crypto.hmacSha1",
+  "crypto.hmacSha256Base64",
+  "crypto.hmacSha1Base64",
+  "crypto.hmacSha256Bytes",
+  "crypto.hmacSha1Bytes",
+  "crypto.sha256",
+  "crypto.sha1",
+  "crypto.md5",
+  "crypto.sha256Base64",
+  "crypto.sha1Base64",
+  "crypto.md5Base64",
+  "crypto.sha256Bytes",
+  "crypto.sha1Bytes",
+  "crypto.signRsaSha256",
+  "crypto.signRsaSha1",
+  "crypto.base64Encode",
+  "crypto.base64Decode",
+  "crypto.base64UrlEncode",
+  "crypto.base64UrlDecode",
+  "crypto.randomBytes",
+  "global.sleep"
+ ],
+ "revision": "2026-08-14",
+ "uri": "discourse://ai/custom-tools/authoring-guide",
+ "runtime": "Discourse AI custom scripted tool / MiniRacer"
+}

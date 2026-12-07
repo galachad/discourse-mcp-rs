@@ -207,8 +207,11 @@ fn type_name(v: Option<&Value>) -> &'static str {
 fn subschema<'a>(schema: &'a Value, segs: &[String]) -> Option<&'a Value> {
     let mut cur = schema;
     for s in segs {
-        cur = if s.parse::<usize>().is_ok() && cur.get("items").is_some() {
-            cur.get("items")?
+        cur = if let (Ok(i), Some(items)) = (s.parse::<usize>(), cur.get("items")) {
+            match items {
+                Value::Array(list) => list.get(i)?,
+                other => other,
+            }
         } else if let Some(p) = cur.get("properties").and_then(|p| p.get(s)) {
             p
         } else if let Some(ap) = cur.get("additionalProperties").filter(|v| v.is_object()) {
@@ -231,7 +234,9 @@ fn expected_of(s: &Value) -> String {
         Some(Value::String(t)) => t.as_str(),
         _ => return "Invalid input".into(),
     };
-    let t = if t == "integer" {
+    let t = if t == "array" && s.get("items").is_some_and(Value::is_array) {
+        "tuple"
+    } else if t == "integer" {
         "number"
     } else if t == "object" && s.get("properties").is_none() && s.get("additionalProperties").is_some_and(Value::is_object) {
         "record"
@@ -384,6 +389,8 @@ fn zod_issue(schema: &Value, prefix: usize, e: &jsonschema::ValidationError) -> 
                 && sub.is_some_and(|s| s.get("properties").is_none() && s.get("additionalProperties").is_some_and(Value::is_object))
             {
                 format!("Invalid input: expected record, received {}", type_name(Some(instance.as_ref())))
+            } else if expected == "array" && sub.is_some_and(|s| s.get("items").is_some_and(Value::is_array)) {
+                format!("Invalid input: expected tuple, received {}", type_name(Some(instance.as_ref())))
             } else if expected == "integer" && instance.is_number() {
                 "Invalid input: expected int, received number".into()
             } else {

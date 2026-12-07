@@ -150,6 +150,15 @@ pub async fn dispatch(ctx: &Ctx, name: &str, a: &Args) -> Option<Out> {
         "discourse_ai_list_features" => ai::list_features(ctx, a).await,
         "discourse_ai_get_feature_config" => ai::get_feature_config(ctx, a).await,
         "discourse_ai_update_feature_config" => ai::update_feature_config(ctx, a).await,
+        "discourse_ai_get_custom_tool_guide" => ai_custom::get_guide(ctx, a).await,
+        "discourse_ai_list_custom_tools" => ai_custom::list_custom_tools(ctx, a).await,
+        "discourse_ai_get_custom_tool" => ai_custom::get_custom_tool(ctx, a).await,
+        "discourse_ai_create_custom_tool" => ai_custom::create_custom_tool(ctx, a).await,
+        "discourse_ai_update_custom_tool" => ai_custom::update_custom_tool(ctx, a).await,
+        "discourse_ai_delete_custom_tool" => ai_custom::delete_custom_tool(ctx, a).await,
+        "discourse_ai_test_custom_tool" => ai_custom::test_custom_tool(ctx, a).await,
+        "discourse_ai_export_custom_tool" => ai_custom::export_custom_tool(ctx, a).await,
+        "discourse_ai_import_custom_tool" => ai_custom::import_custom_tool(ctx, a).await,
         _ => return None,
     };
     Some(r.unwrap_or_else(|e| text_error(e.to_string())))
@@ -290,6 +299,21 @@ pub fn refine(name: &str, a: &Args) -> Vec<(String, String)> {
             let uniq: std::collections::HashSet<String> = ids.iter().map(crate::js::js_string).collect();
             if uniq.len() > 20 {
                 issues.push(("subagent_ids".into(), "At most 20 unique subagent IDs are allowed".into()));
+            }
+        }
+    }
+    if matches!(name, "discourse_ai_create_custom_tool" | "discourse_ai_update_custom_tool" | "discourse_ai_import_custom_tool") {
+        let (params, prefix) = if name == "discourse_ai_import_custom_tool" {
+            (a.get("ai_tool").and_then(|t| t.get("parameters")), "ai_tool.parameters")
+        } else {
+            (a.get("parameters"), "parameters")
+        };
+        for (i, p) in params.and_then(Value::as_array).map(|v| v.as_slice()).unwrap_or_default().iter().enumerate() {
+            if let Some(items) = p.get("enum").and_then(Value::as_array) {
+                let uniq: std::collections::HashSet<String> = items.iter().map(crate::js::js_string).collect();
+                if uniq.len() != items.len() {
+                    issues.push((format!("{prefix}[{i}].enum"), "enum values must be unique".into()));
+                }
             }
         }
     }
