@@ -7,6 +7,7 @@ pub mod args;
 pub mod core;
 pub mod explorer;
 pub mod groups;
+pub mod moderation;
 pub mod pm;
 pub mod projections;
 pub mod tag_groups;
@@ -92,6 +93,13 @@ pub async fn dispatch(ctx: &Ctx, name: &str, a: &Args) -> Option<Out> {
         "discourse_create_tag_group" => tag_groups::create_tag_group(ctx, a).await,
         "discourse_update_tag_group" => tag_groups::update_tag_group(ctx, a).await,
         "discourse_delete_tag_group" => tag_groups::delete_tag_group(ctx, a).await,
+        "discourse_get_review_queue_count" => moderation::get_review_queue_count(ctx, a).await,
+        "discourse_list_reviewables" => moderation::list_reviewables(ctx, a).await,
+        "discourse_list_reviewable_topics" => moderation::list_reviewable_topics(ctx, a).await,
+        "discourse_get_reviewable" => moderation::get_reviewable(ctx, a).await,
+        "discourse_get_user_moderation_summary" => moderation::get_user_moderation_summary(ctx, a).await,
+        "discourse_get_post_revision" => moderation::get_post_revision(ctx, a).await,
+        "discourse_perform_reviewable_action" => moderation::perform_reviewable_action(ctx, a).await,
         "discourse_list_themes" => themes::list_themes(ctx, a).await,
         "discourse_get_theme" => themes::get_theme(ctx, a).await,
         "discourse_create_theme" => themes::create_theme(ctx, a).await,
@@ -128,6 +136,7 @@ pub fn preprocess(name: &str, args: &mut serde_json::Value) -> Vec<String> {
         "discourse_list_group_members" | "discourse_list_group_membership_requests" => &["name", "filter"],
         "discourse_request_group_membership" => &["name", "reason"],
         "discourse_search_tag_groups" => &["q"],
+        "discourse_perform_reviewable_action" => &["action_id"],
         "discourse_create_tag_group" | "discourse_update_tag_group" => &["name"],
         _ => &[],
     };
