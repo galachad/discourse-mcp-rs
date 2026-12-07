@@ -9,6 +9,7 @@ pub mod explorer;
 pub mod groups;
 pub mod pm;
 pub mod projections;
+pub mod tag_groups;
 pub mod themes;
 pub mod webhooks;
 pub mod writes;
@@ -85,6 +86,12 @@ pub async fn dispatch(ctx: &Ctx, name: &str, a: &Args) -> Option<Out> {
         "discourse_leave_group" => groups::join_or_leave_group(ctx, a, false).await,
         "discourse_list_group_posts" => groups::list_group_posts(ctx, a).await,
         n if n.starts_with("discourse_add_group_") || n.starts_with("discourse_remove_group_") => groups::member_mutation(ctx, a, n).await,
+        "discourse_search_tag_groups" => tag_groups::search_tag_groups(ctx, a).await,
+        "discourse_list_tag_groups" => tag_groups::list_tag_groups(ctx, a).await,
+        "discourse_get_tag_group" => tag_groups::get_tag_group_tool(ctx, a).await,
+        "discourse_create_tag_group" => tag_groups::create_tag_group(ctx, a).await,
+        "discourse_update_tag_group" => tag_groups::update_tag_group(ctx, a).await,
+        "discourse_delete_tag_group" => tag_groups::delete_tag_group(ctx, a).await,
         "discourse_list_themes" => themes::list_themes(ctx, a).await,
         "discourse_get_theme" => themes::get_theme(ctx, a).await,
         "discourse_create_theme" => themes::create_theme(ctx, a).await,
@@ -120,11 +127,31 @@ pub fn preprocess(name: &str, args: &mut serde_json::Value) -> Vec<String> {
         "discourse_get_group" | "discourse_create_group" | "discourse_update_group" => &["name"],
         "discourse_list_group_members" | "discourse_list_group_membership_requests" => &["name", "filter"],
         "discourse_request_group_membership" => &["name", "reason"],
+        "discourse_search_tag_groups" => &["q"],
+        "discourse_create_tag_group" | "discourse_update_tag_group" => &["name"],
         _ => &[],
     };
+    if matches!(name, "discourse_create_tag_group" | "discourse_update_tag_group") {
+        // optionalParentTagSchema: blank placeholder strings are treated as omitted.
+        if m.get("parent_tag").and_then(|v| v.as_str()).is_some_and(|s| s.trim().is_empty()) {
+            m.shift_remove("parent_tag");
+        }
+        let trim_name = |v: &mut serde_json::Value| {
+            if let Some(serde_json::Value::String(s)) = v.get_mut("name") {
+                *s = s.trim().to_string();
+            }
+        };
+        if let Some(serde_json::Value::Array(items)) = m.get_mut("tags") {
+            items.iter_mut().for_each(trim_name);
+        }
+        if let Some(p) = m.get_mut("parent_tag") {
+            trim_name(p);
+        }
+    }
     // z.array(z.string().trim()...) element transforms.
     let trimmed_items: &[&str] = match name {
         "discourse_create_group" => &["owner_usernames", "usernames"],
+        "discourse_search_tag_groups" => &["names"],
         "discourse_invite_group_members_by_email" => &["emails"],
         n if n.starts_with("discourse_add_group_") || n.starts_with("discourse_remove_group_") => &["usernames", "user_emails"],
         _ => &[],
@@ -177,6 +204,27 @@ pub fn refine(name: &str, a: &Args) -> Vec<(String, String)> {
     ) && a.i64("theme_id") == Some(0)
     {
         issues.push(("theme_id".into(), "ID must be nonzero".into()));
+    }
+    if name == "discourse_search_tag_groups" {
+        if let Some(names) = a.array("names") {
+            let mut seen = std::collections::HashSet::new();
+            for (i, n) in names.iter().enumerate() {
+                if !seen.insert(n.as_str().unwrap_or_default().to_lowercase()) {
+                    issues.push((format!("names[{i}]"), "names must be unique case-insensitively".into()));
+                }
+            }
+        }
+    }
+    if matches!(name, "discourse_create_tag_group" | "discourse_update_tag_group") {
+        if let Some(perms) = a.array("permissions") {
+            let mut seen = std::collections::HashSet::new();
+            for (i, p) in perms.iter().enumerate() {
+                let g = p.get("group_id").map(|v| v.to_string()).unwrap_or_default();
+                if !seen.insert(g.clone()) {
+                    issues.push((format!("permissions[{i}].group_id"), format!("group_id {g} appears more than once")));
+                }
+            }
+        }
     }
     if name == "discourse_update_theme_translations" {
         let n = a.get("translations").and_then(|v| v.as_object()).map(|m| m.len()).unwrap_or(0);

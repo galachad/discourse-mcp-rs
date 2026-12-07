@@ -67,5 +67,5 @@ if __name__=="__main__":
             if diffs:
                 bad+=1; print("XX",name)
                 for d in diffs: print("  ",d[0],d[1],d[2]); print("    TS:",d[3]); print("    RS:",d[4])
-            elif os.environ.get("V"): print("ok",name, json.dumps(to)[:300])
+            elif os.environ.get("V"): print("ok",name, json.dumps(to)[:int(os.environ.get("VLEN","300"))])
     print(f"{len(cases)-bad}/{len(cases)} cases identical")
