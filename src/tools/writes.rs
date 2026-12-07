@@ -113,7 +113,12 @@ pub async fn delete_draft(ctx: &Ctx, a: &Args) -> R {
     rate_limit("draft", 500).await;
     let res: anyhow::Result<()> = async {
         let (_, client) = ctx.site.ensure_selected()?;
-        client.delete(&format!("/drafts/{}.json", encode_component(&key)), Some(json!({ "sequence": sequence }))).await?;
+        client
+            .delete(
+                &format!("/drafts/{}.json", encode_component(&key)),
+                Some(json!({ "sequence": sequence })),
+            )
+            .await?;
         Ok(())
     }
     .await;
@@ -123,7 +128,10 @@ pub async fn delete_draft(ctx: &Ctx, a: &Args) -> R {
             let m = msg(&e);
             let l = m.to_lowercase();
             if m.contains("409") || l.contains("conflict") || l.contains("sequence") {
-                json_error("Sequence mismatch - draft may have been modified", Some(json!({ "draft_key": key })))
+                json_error(
+                    "Sequence mismatch - draft may have been modified",
+                    Some(json!({ "draft_key": key })),
+                )
             } else {
                 json_error(format!("Failed to delete draft: {m}"), None)
             }
@@ -158,15 +166,41 @@ pub async fn create_post(ctx: &Ctx, a: &Args) -> R {
         if let Some(u) = author.as_ref().filter(|u| !u.is_empty()) {
             headers.push(("Api-Username".to_string(), u.clone()));
         }
-        let data = client.post_with("/posts.json", json!({ "topic_id": topic_id, "raw": a.str("raw").unwrap_or_default() }), headers).await?;
-        let actual = coalesce([def(&data, "username"), path(&data, &["post", "username"]).filter(|v| !v.is_null())]);
+        let data = client
+            .post_with(
+                "/posts.json",
+                json!({ "topic_id": topic_id, "raw": a.str("raw").unwrap_or_default() }),
+                headers,
+            )
+            .await?;
+        let actual = coalesce([
+            def(&data, "username"),
+            path(&data, &["post", "username"]).filter(|v| !v.is_null()),
+        ]);
         let requested = author.clone().filter(|s| !s.is_empty());
         let mut m = Map::new();
-        insert_some(&mut m, "id", or_opt(&[get(&data, "id"), path(&data, &["post", "id"])]));
-        m.insert("topic_id".into(), or_else(get(&data, "topic_id"), json!(topic_id)));
-        insert_some(&mut m, "post_number", or_opt(&[get(&data, "post_number"), path(&data, &["post", "post_number"])]));
+        insert_some(
+            &mut m,
+            "id",
+            or_opt(&[get(&data, "id"), path(&data, &["post", "id"])]),
+        );
+        m.insert(
+            "topic_id".into(),
+            or_else(get(&data, "topic_id"), json!(topic_id)),
+        );
+        insert_some(
+            &mut m,
+            "post_number",
+            or_opt(&[
+                get(&data, "post_number"),
+                path(&data, &["post", "post_number"]),
+            ]),
+        );
         m.insert("username".into(), actual.clone());
-        m.insert("requested_author".into(), requested.clone().map(Value::String).unwrap_or(Value::Null));
+        m.insert(
+            "requested_author".into(),
+            requested.clone().map(Value::String).unwrap_or(Value::Null),
+        );
         m.insert("author_applied".into(), author_applied(&requested, &actual));
         Ok(json_response(Value::Object(m)))
     }
@@ -199,16 +233,50 @@ pub async fn create_topic(ctx: &Ctx, a: &Args) -> R {
         if let Some(u) = author.as_ref().filter(|u| !u.is_empty()) {
             headers.push(("Api-Username".to_string(), u.clone()));
         }
-        let data = client.post_with("/posts.json", Value::Object(payload), headers).await?;
-        let actual = coalesce([def(&data, "username"), path(&data, &["post", "username"]).filter(|v| !v.is_null())]);
+        let data = client
+            .post_with("/posts.json", Value::Object(payload), headers)
+            .await?;
+        let actual = coalesce([
+            def(&data, "username"),
+            path(&data, &["post", "username"]).filter(|v| !v.is_null()),
+        ]);
         let requested = author.clone().filter(|s| !s.is_empty());
         let mut m = Map::new();
-        insert_some(&mut m, "id", or_opt(&[get(&data, "id"), path(&data, &["post", "id"])]));
-        insert_some(&mut m, "topic_id", or_opt(&[get(&data, "topic_id"), get(&data, "topicId"), path(&data, &["topic", "id"])]));
-        m.insert("slug".into(), or([get(&data, "topic_slug"), path(&data, &["topic", "slug"]), Some(&Value::Null)]));
-        m.insert("title".into(), or([get(&data, "topic_title"), get(&data, "title"), Some(&json!(title))]));
+        insert_some(
+            &mut m,
+            "id",
+            or_opt(&[get(&data, "id"), path(&data, &["post", "id"])]),
+        );
+        insert_some(
+            &mut m,
+            "topic_id",
+            or_opt(&[
+                get(&data, "topic_id"),
+                get(&data, "topicId"),
+                path(&data, &["topic", "id"]),
+            ]),
+        );
+        m.insert(
+            "slug".into(),
+            or([
+                get(&data, "topic_slug"),
+                path(&data, &["topic", "slug"]),
+                Some(&Value::Null),
+            ]),
+        );
+        m.insert(
+            "title".into(),
+            or([
+                get(&data, "topic_title"),
+                get(&data, "title"),
+                Some(&json!(title)),
+            ]),
+        );
         m.insert("username".into(), actual.clone());
-        m.insert("requested_author".into(), requested.clone().map(Value::String).unwrap_or(Value::Null));
+        m.insert(
+            "requested_author".into(),
+            requested.clone().map(Value::String).unwrap_or(Value::Null),
+        );
         m.insert("author_applied".into(), author_applied(&requested, &actual));
         Ok(json_response(Value::Object(m)))
     }
@@ -226,7 +294,14 @@ pub async fn create_category(ctx: &Ctx, a: &Args) -> R {
         let (_, client) = ctx.site.ensure_selected()?;
         let mut p = Map::new();
         p.insert("name".into(), json!(name));
-        for k in ["color", "text_color", "parent_category_id", "description", "emoji", "icon"] {
+        for k in [
+            "color",
+            "text_color",
+            "parent_category_id",
+            "description",
+            "emoji",
+            "icon",
+        ] {
             if let Some(v) = a.get(k).filter(|v| truthy(v)) {
                 p.insert(k.into(), v.clone());
             }
@@ -349,16 +424,26 @@ fn update_error(kind: &str, e: &anyhow::Error, conflict_409: bool) -> Out {
         None => (None, None),
     };
     if status == Some(403) {
-        return json_error(format!("Permission denied: cannot update this {kind}"), Some(json!({ "status": 403 })));
+        return json_error(
+            format!("Permission denied: cannot update this {kind}"),
+            Some(json!({ "status": 403 })),
+        );
     }
     if conflict_409 && status == Some(409) {
         return json_error(
             "Conflict: topic was modified since last read",
-            Some(json!({ "hint": "Re-read the topic to get current state before updating", "status": 409 })),
+            Some(
+                json!({ "hint": "Re-read the topic to get current state before updating", "status": 409 }),
+            ),
         );
     }
     if status == Some(422) {
-        let errors = body.as_ref().and_then(|b| get(b, "errors")).filter(|v| truthy(v)).cloned().unwrap_or_else(|| json!(msg(e)));
+        let errors = body
+            .as_ref()
+            .and_then(|b| get(b, "errors"))
+            .filter(|v| truthy(v))
+            .cloned()
+            .unwrap_or_else(|| json!(msg(e)));
         let text = match &errors {
             Value::Array(items) => items.iter().map(js_string).collect::<Vec<_>>().join(", "),
             other => js_string(other),
@@ -371,7 +456,14 @@ fn update_error(kind: &str, e: &anyhow::Error, conflict_409: bool) -> Out {
     let mut d = Map::new();
     insert_some(&mut d, "status", status.map(|s| json!(s)));
     insert_some(&mut d, "body", body);
-    json_error(format!("Failed to update {kind}: {}", msg(e)), if d.is_empty() { None } else { Some(Value::Object(d)) })
+    json_error(
+        format!("Failed to update {kind}: {}", msg(e)),
+        if d.is_empty() {
+            None
+        } else {
+            Some(Value::Object(d))
+        },
+    )
 }
 
 pub async fn update_post(ctx: &Ctx, a: &Args) -> R {
@@ -388,7 +480,12 @@ pub async fn update_post(ctx: &Ctx, a: &Args) -> R {
         if let Some(r) = a.raw("edit_reason") {
             post.insert("edit_reason".into(), r.clone());
         }
-        let data = client.put(&format!("/posts/{}.json", encode_component(&post_id.to_string())), json!({ "post": post })).await?;
+        let data = client
+            .put(
+                &format!("/posts/{}.json", encode_component(&post_id.to_string())),
+                json!({ "post": post }),
+            )
+            .await?;
         let p = or([get(&data, "post"), Some(&data)]);
         Ok(json_response(json!({
             "id": coalesce([def(&p, "id"), Some(&json!(post_id))]),
@@ -479,7 +576,14 @@ pub async fn update_user(ctx: &Ctx, a: &Args) -> R {
         let mut payload = Map::new();
         let mut fields: Vec<String> = Vec::new();
         for k in [
-            "name", "bio_raw", "location", "website", "title", "date_of_birth", "locale", "profile_background_upload_url",
+            "name",
+            "bio_raw",
+            "location",
+            "website",
+            "title",
+            "date_of_birth",
+            "locale",
+            "profile_background_upload_url",
             "card_background_upload_url",
         ] {
             if let Some(v) = a.raw(k) {
@@ -489,25 +593,37 @@ pub async fn update_user(ctx: &Ctx, a: &Args) -> R {
         }
         let upload_id = a.get("upload_id").cloned();
         if payload.is_empty() && upload_id.is_none() {
-            return Ok(json_error("At least one field or upload_id is required", None));
+            return Ok(json_error(
+                "At least one field or upload_id is required",
+                None,
+            ));
         }
         let enc = encode_component(&username);
         let mut user_response = Value::Null;
         if !payload.is_empty() {
-            user_response = client.put(&format!("/u/{enc}.json"), Value::Object(payload)).await?;
+            user_response = client
+                .put(&format!("/u/{enc}.json"), Value::Object(payload))
+                .await?;
         }
         let mut avatar_updated = false;
         let mut avatar_error = None;
         if let Some(uid) = upload_id {
             rate_limit("user", 1000).await;
-            match client.put(&format!("/u/{enc}/preferences/avatar/pick.json"), json!({ "upload_id": uid, "type": "uploaded" })).await {
+            match client
+                .put(
+                    &format!("/u/{enc}/preferences/avatar/pick.json"),
+                    json!({ "upload_id": uid, "type": "uploaded" }),
+                )
+                .await
+            {
                 Ok(_) => {
                     avatar_updated = true;
                     fields.push("avatar".into());
                 }
                 Err(e) => {
                     let m = msg(&e);
-                    ctx.logger.error(&format!("Failed to set avatar for user {username}: {m}"));
+                    ctx.logger
+                        .error(&format!("Failed to set avatar for user {username}: {m}"));
                     avatar_error = Some(m);
                 }
             }
@@ -522,9 +638,18 @@ pub async fn update_user(ctx: &Ctx, a: &Args) -> R {
         for k in ["name", "bio_raw", "location", "website", "title"] {
             u.insert(k.into(), or_else(get(&user, k), Value::Null));
         }
-        u.insert("trust_level".into(), coalesce([def(&user, "trust_level"), Some(&json!(0))]));
-        u.insert("admin".into(), coalesce([def(&user, "admin"), Some(&json!(false))]));
-        u.insert("moderator".into(), coalesce([def(&user, "moderator"), Some(&json!(false))]));
+        u.insert(
+            "trust_level".into(),
+            coalesce([def(&user, "trust_level"), Some(&json!(0))]),
+        );
+        u.insert(
+            "admin".into(),
+            coalesce([def(&user, "admin"), Some(&json!(false))]),
+        );
+        u.insert(
+            "moderator".into(),
+            coalesce([def(&user, "moderator"), Some(&json!(false))]),
+        );
         let mut m = Map::new();
         m.insert("success".into(), json!(true));
         m.insert("username".into(), json!(username));
@@ -545,7 +670,14 @@ pub async fn update_user(ctx: &Ctx, a: &Args) -> R {
             }
             d.insert("status".into(), json!(h.status));
         }
-        json_error(format!("Failed to update user: {}", msg(&e)), if d.is_empty() { None } else { Some(Value::Object(d)) })
+        json_error(
+            format!("Failed to update user: {}", msg(&e)),
+            if d.is_empty() {
+                None
+            } else {
+                Some(Value::Object(d))
+            },
+        )
     }))
 }
 
@@ -577,13 +709,24 @@ pub async fn upload_file(ctx: &Ctx, a: &Args) -> R {
         let url_arg = a.str("url").filter(|s| !s.is_empty());
         let filename = a.str("filename").filter(|s| !s.is_empty());
         if image_data.is_some() == url_arg.is_some() {
-            return Ok(json_error("Must provide either image_data OR url, not both or neither", None));
+            return Ok(json_error(
+                "Must provide either image_data OR url, not both or neither",
+                None,
+            ));
         }
         if image_data.is_some() && filename.is_none() {
-            return Ok(json_error("filename is required when using image_data", None));
+            return Ok(json_error(
+                "filename is required when using image_data",
+                None,
+            ));
         }
-        if ["avatar", "profile_background", "card_background"].contains(&upload_type.as_str()) && !a.has("user_id") {
-            return Ok(json_error(format!("user_id is required for {upload_type} uploads"), None));
+        if ["avatar", "profile_background", "card_background"].contains(&upload_type.as_str())
+            && !a.has("user_id")
+        {
+            return Ok(json_error(
+                format!("user_id is required for {upload_type} uploads"),
+                None,
+            ));
         }
         let mut local: Option<String> = None;
         if let Some(u) = url_arg {
@@ -594,10 +737,18 @@ pub async fn upload_file(ctx: &Ctx, a: &Args) -> R {
                     } else if scheme == "file" {
                         match parsed.to_file_path() {
                             Ok(p) => local = Some(p.to_string_lossy().to_string()),
-                            Err(_) => return Ok(json_error("Invalid file URL: File URL path must be absolute", None)),
+                            Err(_) => {
+                                return Ok(json_error(
+                                    "Invalid file URL: File URL path must be absolute",
+                                    None,
+                                ));
+                            }
                         }
                     } else {
-                        return Ok(json_error(format!("Unsupported URL scheme: {scheme}. Use http(s) or file://"), None));
+                        return Ok(json_error(
+                            format!("Unsupported URL scheme: {scheme}. Use http(s) or file://"),
+                            None,
+                        ));
                     }
                 }
                 Err(_) => {
@@ -608,7 +759,11 @@ pub async fn upload_file(ctx: &Ctx, a: &Args) -> R {
                 }
             }
             if let Some(l) = &local {
-                match crate::safe_file::read_allowed_local_file(l, ctx.opts.allowed_upload_paths.as_deref(), MAX_UPLOAD as u64) {
+                match crate::safe_file::read_allowed_local_file(
+                    l,
+                    ctx.opts.allowed_upload_paths.as_deref(),
+                    MAX_UPLOAD as u64,
+                ) {
                     Ok(f) => local = Some(f.path.to_string_lossy().to_string()),
                     Err(e) => return Ok(json_error(msg(&e), None)),
                 }
@@ -623,11 +778,20 @@ pub async fn upload_file(ctx: &Ctx, a: &Args) -> R {
         if let (Some(u), None) = (url_arg, &local) {
             form = form.text("url", u.to_string());
         } else if let Some(l) = &local {
-            let f = crate::safe_file::read_allowed_local_file(l, ctx.opts.allowed_upload_paths.as_deref(), MAX_UPLOAD as u64)?;
+            let f = crate::safe_file::read_allowed_local_file(
+                l,
+                ctx.opts.allowed_upload_paths.as_deref(),
+                MAX_UPLOAD as u64,
+            )?;
             let name = filename.map(str::to_string).unwrap_or_else(|| {
-                std::path::Path::new(l).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+                std::path::Path::new(l)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default()
             });
-            let part = reqwest::multipart::Part::bytes(f.data).file_name(name.clone()).mime_str(&infer_mime(&name, None))?;
+            let part = reqwest::multipart::Part::bytes(f.data)
+                .file_name(name.clone())
+                .mime_str(&infer_mime(&name, None))?;
             form = form.part("file", part);
         } else if let (Some(data), Some(name)) = (image_data, filename) {
             let re = regex::Regex::new(r"(?s)^data:([^;]+);base64,(.+)$").unwrap();
@@ -636,12 +800,25 @@ pub async fn upload_file(ctx: &Ctx, a: &Args) -> R {
                 None => (None, data.to_string()),
             };
             let bytes = crate::safe_file::decode_base64(&b64, MAX_UPLOAD)?;
-            let part = reqwest::multipart::Part::bytes(bytes).file_name(name.to_string()).mime_str(&infer_mime(name, mime.as_deref()))?;
+            let part = reqwest::multipart::Part::bytes(bytes)
+                .file_name(name.to_string())
+                .mime_str(&infer_mime(name, mime.as_deref()))?;
             form = form.part("file", part);
         }
         let r = client.post_multipart("/uploads.json", form, None).await?;
         let mut m = Map::new();
-        for k in ["id", "url", "short_url", "short_path", "original_filename", "extension", "width", "height", "filesize", "human_filesize"] {
+        for k in [
+            "id",
+            "url",
+            "short_url",
+            "short_path",
+            "original_filename",
+            "extension",
+            "width",
+            "height",
+            "filesize",
+            "human_filesize",
+        ] {
             insert_some(&mut m, k, get(&r, k).cloned());
         }
         Ok(json_response(Value::Object(m)))

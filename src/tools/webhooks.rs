@@ -17,11 +17,15 @@ type R = anyhow::Result<Out>;
 static CREDENTIAL_KEY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(?:^|[_-])(?:secret|token|password|passphrase|private[_-]?key|access[_-]?key|api[_-]?key|credentials?|authorization|cookies?)(?:$|[_-])").unwrap()
 });
-static USERINFO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)([a-z][a-z0-9+.-]*://)[^/@\s]+@").unwrap());
-static SECRET_HEADER: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)(^|\n)(authorization|cookie|set-cookie|x-api-key)\s*:[^\n]*").unwrap());
-static PRIVATE_KEY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----").unwrap());
+static USERINFO: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)([a-z][a-z0-9+.-]*://)[^/@\s]+@").unwrap());
+static SECRET_HEADER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(^|\n)(authorization|cookie|set-cookie|x-api-key)\s*:[^\n]*").unwrap()
+});
+static PRIVATE_KEY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----")
+        .unwrap()
+});
 
 #[derive(Clone, Default)]
 pub struct Catalog {
@@ -32,7 +36,13 @@ pub struct Catalog {
 
 impl Catalog {
     fn to_json(&self) -> Value {
-        let rows = |v: &Vec<(f64, String)>| Value::Array(v.iter().map(|(id, n)| json!({ "id": num_value(*id), "name": n })).collect());
+        let rows = |v: &Vec<(f64, String)>| {
+            Value::Array(
+                v.iter()
+                    .map(|(id, n)| json!({ "id": num_value(*id), "name": n }))
+                    .collect(),
+            )
+        };
         json!({
             "event_types": rows(&self.event_types),
             "content_types": rows(&self.content_types),
@@ -48,7 +58,9 @@ fn fingerprint(raw: &str) -> String {
 
 /// `sanitizeWebhookUrl` → (payload_url, payload_url_origin, destination_fingerprint).
 fn sanitize_url(raw: Option<&Value>) -> (Value, Value, Value) {
-    let Some(Value::String(raw)) = raw else { return (Value::Null, Value::Null, Value::Null) };
+    let Some(Value::String(raw)) = raw else {
+        return (Value::Null, Value::Null, Value::Null);
+    };
     let fp = json!(fingerprint(raw));
     match url::Url::parse(raw) {
         Ok(mut u) => {
@@ -85,9 +97,14 @@ fn number_id(item: &Value) -> f64 {
 
 fn id_list(v: Option<&Value>) -> Value {
     match v {
-        Some(Value::Array(a)) => {
-            Value::Array(a.iter().map(number_id).filter(|f| is_js_integer(*f)).take(100).map(num_value).collect())
-        }
+        Some(Value::Array(a)) => Value::Array(
+            a.iter()
+                .map(number_id)
+                .filter(|f| is_js_integer(*f))
+                .take(100)
+                .map(num_value)
+                .collect(),
+        ),
         _ => json!([]),
     }
 }
@@ -111,7 +128,10 @@ fn named(v: Option<&Value>, catalog: &[(f64, String)]) -> Value {
 fn catalog_rows(v: Option<&Value>) -> Vec<(f64, String)> {
     let source: Vec<Value> = match v {
         Some(Value::Array(a)) => a.clone(),
-        Some(Value::Object(o)) => o.values().flat_map(|g| g.as_array().cloned().unwrap_or_default()).collect(),
+        Some(Value::Object(o)) => o
+            .values()
+            .flat_map(|g| g.as_array().cloned().unwrap_or_default())
+            .collect(),
         _ => vec![],
     };
     let mut out: Vec<(f64, String)> = Vec::new();
@@ -121,7 +141,9 @@ fn catalog_rows(v: Option<&Value>) -> Vec<(f64, String)> {
             None => f64::NAN,
         };
         let name = slice_chars(
-            &coal_nn(&[get(item, "name"), get(item, "label"), get(item, "value")]).map(|x| js_string(&x)).unwrap_or_default(),
+            &coal_nn(&[get(item, "name"), get(item, "label"), get(item, "value")])
+                .map(|x| js_string(&x))
+                .unwrap_or_default(),
             200,
         );
         if is_js_integer(id) && !name.is_empty() && !out.iter().any(|(o, _)| *o == id) {
@@ -133,17 +155,30 @@ fn catalog_rows(v: Option<&Value>) -> Vec<(f64, String)> {
 }
 
 fn extract_catalog(data: &Value) -> Catalog {
-    let extras = coal_or(&[get(data, "extras"), path(data, &["meta", "extras"])], json!({}));
-    let pick = |keys: &[&str]| catalog_rows(coal(&keys.iter().map(|k| get(&extras, k)).collect::<Vec<_>>()).as_ref());
+    let extras = coal_or(
+        &[get(data, "extras"), path(data, &["meta", "extras"])],
+        json!({}),
+    );
+    let pick = |keys: &[&str]| {
+        catalog_rows(coal(&keys.iter().map(|k| get(&extras, k)).collect::<Vec<_>>()).as_ref())
+    };
     Catalog {
-        event_types: pick(&["grouped_event_types", "web_hook_event_types", "event_types", "default_event_types"]),
+        event_types: pick(&[
+            "grouped_event_types",
+            "web_hook_event_types",
+            "event_types",
+            "default_event_types",
+        ]),
         content_types: pick(&["content_types", "web_hook_content_types"]),
         delivery_statuses: pick(&["delivery_statuses", "web_hook_delivery_statuses"]),
     }
 }
 
 fn unwrap_webhook(data: &Value) -> Value {
-    coal_or(&[get(data, "web_hook"), get(data, "webhook"), Some(data)], Value::Null)
+    coal_or(
+        &[get(data, "web_hook"), get(data, "webhook"), Some(data)],
+        Value::Null,
+    )
 }
 
 fn webhook_rows(data: &Value) -> Vec<Value> {
@@ -155,7 +190,11 @@ fn webhook_rows(data: &Value) -> Vec<Value> {
 
 fn project_webhook(raw: &Value, c: &Catalog) -> Value {
     let (url, origin, fp) = sanitize_url(get(raw, "payload_url"));
-    let raw_events = coal(&[get(raw, "web_hook_event_types"), get(raw, "event_types"), get(raw, "web_hook_event_type_ids")]);
+    let raw_events = coal(&[
+        get(raw, "web_hook_event_types"),
+        get(raw, "event_types"),
+        get(raw, "web_hook_event_type_ids"),
+    ]);
     let events: Vec<Value> = match &raw_events {
         Some(Value::Array(a)) => a
             .iter()
@@ -167,15 +206,37 @@ fn project_webhook(raw: &Value, c: &Catalog) -> Value {
     };
     let id = to_number(get(raw, "id"));
     let mut m = Map::new();
-    m.insert("id".into(), if is_js_integer(id) { num_value(id) } else { Value::Null });
+    m.insert(
+        "id".into(),
+        if is_js_integer(id) {
+            num_value(id)
+        } else {
+            Value::Null
+        },
+    );
     m.insert("payload_url".into(), url);
     m.insert("payload_url_origin".into(), origin);
     m.insert("destination_fingerprint".into(), fp);
-    m.insert("content_type".into(), named(get(raw, "content_type"), &c.content_types));
-    m.insert("last_delivery_status".into(), named(get(raw, "last_delivery_status"), &c.delivery_statuses));
-    m.insert("active".into(), json!(get(raw, "active") == Some(&Value::Bool(true))));
-    m.insert("wildcard_web_hook".into(), json!(get(raw, "wildcard_web_hook") == Some(&Value::Bool(true))));
-    m.insert("verify_certificate".into(), json!(get(raw, "verify_certificate") != Some(&Value::Bool(false))));
+    m.insert(
+        "content_type".into(),
+        named(get(raw, "content_type"), &c.content_types),
+    );
+    m.insert(
+        "last_delivery_status".into(),
+        named(get(raw, "last_delivery_status"), &c.delivery_statuses),
+    );
+    m.insert(
+        "active".into(),
+        json!(get(raw, "active") == Some(&Value::Bool(true))),
+    );
+    m.insert(
+        "wildcard_web_hook".into(),
+        json!(get(raw, "wildcard_web_hook") == Some(&Value::Bool(true))),
+    );
+    m.insert(
+        "verify_certificate".into(),
+        json!(get(raw, "verify_certificate") != Some(&Value::Bool(false))),
+    );
     m.insert(
         "secret_configured".into(),
         json!(match get(raw, "secret") {
@@ -183,9 +244,18 @@ fn project_webhook(raw: &Value, c: &Catalog) -> Value {
             _ => get(raw, "secret_configured") == Some(&Value::Bool(true)),
         }),
     );
-    m.insert("category_ids".into(), id_list(coal(&[get(raw, "category_ids"), get(raw, "categories")]).as_ref()));
-    m.insert("tag_ids".into(), id_list(coal(&[get(raw, "tag_ids"), get(raw, "tags")]).as_ref()));
-    m.insert("group_ids".into(), id_list(coal(&[get(raw, "group_ids"), get(raw, "groups")]).as_ref()));
+    m.insert(
+        "category_ids".into(),
+        id_list(coal(&[get(raw, "category_ids"), get(raw, "categories")]).as_ref()),
+    );
+    m.insert(
+        "tag_ids".into(),
+        id_list(coal(&[get(raw, "tag_ids"), get(raw, "tags")]).as_ref()),
+    );
+    m.insert(
+        "group_ids".into(),
+        id_list(coal(&[get(raw, "group_ids"), get(raw, "groups")]).as_ref()),
+    );
     m.insert("event_types".into(), Value::Array(events));
     Value::Object(m)
 }
@@ -193,7 +263,9 @@ fn project_webhook(raw: &Value, c: &Catalog) -> Value {
 fn redact_text(s: &str) -> String {
     let s = USERINFO.replace_all(s, "${1}[redacted]@");
     let s = SECRET_HEADER.replace_all(&s, "${1}${2}: [redacted]");
-    PRIVATE_KEY.replace_all(&s, "[redacted private key]").into_owned()
+    PRIVATE_KEY
+        .replace_all(&s, "[redacted private key]")
+        .into_owned()
 }
 
 fn redact_object(v: &Value, depth: usize) -> Value {
@@ -201,11 +273,20 @@ fn redact_object(v: &Value, depth: usize) -> Value {
         return json!("[truncated]");
     }
     match v {
-        Value::Array(a) => Value::Array(a.iter().take(100).map(|x| redact_object(x, depth + 1)).collect()),
+        Value::Array(a) => Value::Array(
+            a.iter()
+                .take(100)
+                .map(|x| redact_object(x, depth + 1))
+                .collect(),
+        ),
         Value::Object(o) => {
             let mut m = Map::new();
             for (k, child) in o.iter().take(100) {
-                let val = if CREDENTIAL_KEY.is_match(k) { json!("[redacted]") } else { redact_object(child, depth + 1) };
+                let val = if CREDENTIAL_KEY.is_match(k) {
+                    json!("[redacted]")
+                } else {
+                    redact_object(child, depth + 1)
+                };
                 m.insert(slice_chars(k, 200), val);
             }
             Value::Object(m)
@@ -241,31 +322,75 @@ fn header_object(v: Option<&Value>) -> Option<Map<String, Value>> {
 
 fn header_names(v: Option<&Value>) -> Value {
     match header_object(v) {
-        Some(h) => Value::Array(h.keys().map(|k| json!(slice_chars(&k.to_lowercase(), 100))).take(100).collect()),
+        Some(h) => Value::Array(
+            h.keys()
+                .map(|k| json!(slice_chars(&k.to_lowercase(), 100)))
+                .take(100)
+                .collect(),
+        ),
         None => json!([]),
     }
 }
 
 fn header_content_type(v: Option<&Value>) -> Value {
-    let Some(h) = header_object(v) else { return Value::Null };
-    match h.iter().find(|(k, _)| k.to_lowercase() == "content-type").map(|(_, v)| v) {
+    let Some(h) = header_object(v) else {
+        return Value::Null;
+    };
+    match h
+        .iter()
+        .find(|(k, _)| k.to_lowercase() == "content-type")
+        .map(|(_, v)| v)
+    {
         Some(Value::String(s)) => json!(slice_chars(s, 200)),
         _ => Value::Null,
     }
 }
 
 fn project_event(raw: &Value, include: bool, limit: usize) -> anyhow::Result<Value> {
-    let payload = if include { Some(content_preview(get(raw, "payload"), limit)?) } else { None };
-    let response = if include { Some(content_preview(get(raw, "response_body"), limit)?) } else { None };
-    let or_null = |f: f64| if f.is_nan() || f == 0.0 { Value::Null } else { num_value(f) };
+    let payload = if include {
+        Some(content_preview(get(raw, "payload"), limit)?)
+    } else {
+        None
+    };
+    let response = if include {
+        Some(content_preview(get(raw, "response_body"), limit)?)
+    } else {
+        None
+    };
+    let or_null = |f: f64| {
+        if f.is_nan() || f == 0.0 {
+            Value::Null
+        } else {
+            num_value(f)
+        }
+    };
     let status = to_number(get(raw, "status"));
     let duration = to_number(get(raw, "duration"));
     let headers = coal(&[get(raw, "headers"), get(raw, "request_headers")]);
     let mut m = Map::new();
     m.insert("id".into(), or_null(to_number(get(raw, "id"))));
-    m.insert("webhook_id".into(), or_null(to_number(coal(&[get(raw, "web_hook_id"), get(raw, "webhook_id")]).as_ref())));
-    m.insert("status".into(), if is_js_integer(status) { num_value(status) } else { Value::Null });
-    m.insert("duration_ms".into(), if duration.is_finite() { num_value(duration) } else { Value::Null });
+    m.insert(
+        "webhook_id".into(),
+        or_null(to_number(
+            coal(&[get(raw, "web_hook_id"), get(raw, "webhook_id")]).as_ref(),
+        )),
+    );
+    m.insert(
+        "status".into(),
+        if is_js_integer(status) {
+            num_value(status)
+        } else {
+            Value::Null
+        },
+    );
+    m.insert(
+        "duration_ms".into(),
+        if duration.is_finite() {
+            num_value(duration)
+        } else {
+            Value::Null
+        },
+    );
     m.insert(
         "created_at".into(),
         match get(raw, "created_at") {
@@ -273,16 +398,32 @@ fn project_event(raw: &Value, include: bool, limit: usize) -> anyhow::Result<Val
             _ => Value::Null,
         },
     );
-    m.insert("redelivering".into(), json!(get(raw, "redelivering") == Some(&Value::Bool(true))));
-    let dest = coal(&[get(raw, "request_url"), get(raw, "url"), get(raw, "payload_url")]);
+    m.insert(
+        "redelivering".into(),
+        json!(get(raw, "redelivering") == Some(&Value::Bool(true))),
+    );
+    let dest = coal(&[
+        get(raw, "request_url"),
+        get(raw, "url"),
+        get(raw, "payload_url"),
+    ]);
     m.insert("request_destination".into(), sanitize_url(dest.as_ref()).0);
-    m.insert("request_header_names".into(), header_names(headers.as_ref()));
-    m.insert("response_header_names".into(), header_names(get(raw, "response_headers")));
+    m.insert(
+        "request_header_names".into(),
+        header_names(headers.as_ref()),
+    );
+    m.insert(
+        "response_header_names".into(),
+        header_names(get(raw, "response_headers")),
+    );
     m.insert("content_type".into(), header_content_type(headers.as_ref()));
     m.insert("content_included".into(), json!(include));
     let truncated = payload.as_ref().is_some_and(|p| p.1) || response.as_ref().is_some_and(|p| p.1);
     m.insert("content_truncated".into(), json!(truncated));
-    m.insert("content_may_contain_private_forum_data".into(), json!(include));
+    m.insert(
+        "content_may_contain_private_forum_data".into(),
+        json!(include),
+    );
     if let (Some(p), Some(r)) = (payload, response) {
         m.insert("request_payload_preview".into(), json!(p.0));
         m.insert("response_body_preview".into(), json!(r.0));
@@ -291,7 +432,9 @@ fn project_event(raw: &Value, include: bool, limit: usize) -> anyhow::Result<Val
 }
 
 async fn fetch_catalog(client: &HttpClient) -> anyhow::Result<Catalog> {
-    Ok(extract_catalog(&client.get("/admin/api/web_hooks.json?offset=0").await?))
+    Ok(extract_catalog(
+        &client.get("/admin/api/web_hooks.json?offset=0").await?,
+    ))
 }
 
 fn validate_destination(raw: &str, confirm_insecure: bool) -> Option<&'static str> {
@@ -313,17 +456,26 @@ fn validate_destination(raw: &str, confirm_insecure: bool) -> Option<&'static st
 }
 
 fn content_type_id(c: &Catalog, name: &str) -> Option<f64> {
-    c.content_types.iter().find(|(_, n)| n == name).map(|(id, _)| *id)
+    c.content_types
+        .iter()
+        .find(|(_, n)| n == name)
+        .map(|(id, _)| *id)
 }
 
 fn unknown_events(c: &Catalog, ids: &[f64]) -> Vec<f64> {
-    ids.iter().filter(|id| !c.event_types.iter().any(|(e, _)| e == *id)).cloned().collect()
+    ids.iter()
+        .filter(|id| !c.event_types.iter().any(|(e, _)| e == *id))
+        .cloned()
+        .collect()
 }
 
 fn validate_subscription(wildcard: bool, events: &[f64], confirm_wildcard: bool) -> Option<Out> {
     if wildcard {
         if !confirm_wildcard {
-            return Some(json_error("Wildcard subscriptions require confirm_wildcard=true", Some(json!({ "code": "confirmation_required" }))));
+            return Some(json_error(
+                "Wildcard subscriptions require confirm_wildcard=true",
+                Some(json!({ "code": "confirmation_required" })),
+            ));
         }
         if !events.is_empty() {
             return Some(json_error(
@@ -332,7 +484,10 @@ fn validate_subscription(wildcard: bool, events: &[f64], confirm_wildcard: bool)
             ));
         }
     } else if events.is_empty() {
-        return Some(json_error("A non-wildcard webhook requires at least one event type", Some(json!({ "code": "invalid_parameters" }))));
+        return Some(json_error(
+            "A non-wildcard webhook requires at least one event type",
+            Some(json!({ "code": "invalid_parameters" })),
+        ));
     }
     None
 }
@@ -351,11 +506,16 @@ fn mutation_err(action: &str, e: &anyhow::Error, attempted: bool) -> Out {
             429 => "rate_limited",
             _ => "upstream_error",
         };
-        return json_error(format!("{action}: upstream rejected the request"), Some(json!({ "code": code, "status": h.status })));
+        return json_error(
+            format!("{action}: upstream rejected the request"),
+            Some(json!({ "code": code, "status": h.status })),
+        );
     }
     json_error(
         format!("{action}: the request failed after the mutation was attempted"),
-        Some(json!({ "code": "outcome_unknown", "outcome_unknown": true, "guidance": "Re-read the affected webhook before retrying." })),
+        Some(
+            json!({ "code": "outcome_unknown", "outcome_unknown": true, "guidance": "Re-read the affected webhook before retrying." }),
+        ),
     )
 }
 
@@ -373,7 +533,8 @@ fn admin_write(ctx: &Ctx) -> Option<Out> {
 }
 
 fn f64_list(a: &Args, k: &str) -> Option<Vec<f64>> {
-    a.array(k).map(|v| v.iter().map(|x| to_number(Some(x))).collect())
+    a.array(k)
+        .map(|v| v.iter().map(|x| to_number(Some(x))).collect())
 }
 
 fn f64_json(v: &[f64]) -> Value {
@@ -437,10 +598,19 @@ pub async fn get_webhook(ctx: &Ctx, a: &Args) -> R {
             return Ok(e);
         }
         let (_, client) = ctx.site.ensure_selected()?;
-        let data = client.get(&format!("/admin/api/web_hooks/{id}.json")).await?;
-        let catalog = if include { fetch_catalog(&client).await? } else { extract_catalog(&data) };
+        let data = client
+            .get(&format!("/admin/api/web_hooks/{id}.json"))
+            .await?;
+        let catalog = if include {
+            fetch_catalog(&client).await?
+        } else {
+            extract_catalog(&data)
+        };
         let mut out = Map::new();
-        out.insert("webhook".into(), project_webhook(&unwrap_webhook(&data), &catalog));
+        out.insert(
+            "webhook".into(),
+            project_webhook(&unwrap_webhook(&data), &catalog),
+        );
         if include {
             out.insert("catalog".into(), catalog.to_json());
         }
@@ -615,7 +785,7 @@ pub async fn update_webhook(ctx: &Ctx, a: &Args) -> R {
             || a.str("payload_url").is_some_and(|u| get(&raw, "payload_url") != Some(&json!(u)))
             || resolved.is_some_and(|r| r != to_number(get(&raw, "content_type")))
             || a.bool("active").is_some_and(|v| v != raw_bool("active", true))
-            || a.bool("verify_certificate").is_some_and(|v| v != !raw_bool("verify_certificate", false))
+            || a.bool("verify_certificate").is_some_and(|v| v == raw_bool("verify_certificate", false))
             || a.bool("wildcard_web_hook").is_some_and(|v| v != raw_bool("wildcard_web_hook", true));
         if !scalar_changed && changed.is_empty() {
             return Ok(json_error("The requested mutation is a no-op", Some(json!({ "code": "no_change" }))));
@@ -678,12 +848,22 @@ pub async fn update_webhook(ctx: &Ctx, a: &Args) -> R {
     Ok(res.unwrap_or_else(|e| mutation_err("Failed to update webhook", &e, attempted)))
 }
 
-async fn guarded_identity(ctx: &Ctx, client: &HttpClient, id: i64, expected: &str) -> anyhow::Result<Result<Value, Out>> {
-    let data = client.get(&format!("/admin/api/web_hooks/{id}.json")).await?;
+async fn guarded_identity(
+    ctx: &Ctx,
+    client: &HttpClient,
+    id: i64,
+    expected: &str,
+) -> anyhow::Result<Result<Value, Out>> {
+    let data = client
+        .get(&format!("/admin/api/web_hooks/{id}.json"))
+        .await?;
     let hook = project_webhook(&unwrap_webhook(&data), &extract_catalog(&data));
     let _ = ctx;
     if hook["destination_fingerprint"] != json!(expected) {
-        return Ok(Err(precondition("Webhook destination changed", json!({ "webhook_id": id }))));
+        return Ok(Err(precondition(
+            "Webhook destination changed",
+            json!({ "webhook_id": id }),
+        )));
     }
     Ok(Ok(hook))
 }
@@ -723,16 +903,31 @@ pub async fn list_webhook_events(ctx: &Ctx, a: &Args) -> R {
             return Ok(e);
         }
         if include && a.bool("confirm_sensitive_content") != Some(true) {
-            return Ok(json_error("Sensitive content requires confirm_sensitive_content=true", Some(json!({ "code": "confirmation_required" }))));
+            return Ok(json_error(
+                "Sensitive content requires confirm_sensitive_content=true",
+                Some(json!({ "code": "confirmation_required" })),
+            ));
         }
         let (_, client) = ctx.site.ensure_selected()?;
-        let q = query_string(&[("status", Some(json!(status))), ("offset", Some(json!(offset)))]);
-        let data = client.get(&format!("/admin/api/web_hook_events/{id}.json{q}")).await?;
+        let q = query_string(&[
+            ("status", Some(json!(status))),
+            ("offset", Some(json!(offset))),
+        ]);
+        let data = client
+            .get(&format!("/admin/api/web_hook_events/{id}.json{q}"))
+            .await?;
         let source = arr(get(&data, "web_hook_events"));
         let limit = content_limit.min(ctx.max_read());
-        let events = source.iter().map(|e| project_event(e, include, limit)).collect::<anyhow::Result<Vec<_>>>()?;
+        let events = source
+            .iter()
+            .map(|e| project_event(e, include, limit))
+            .collect::<anyhow::Result<Vec<_>>>()?;
         let total = to_number(get(&data, "total_rows_web_hook_events"));
-        let has_more = if total.is_finite() { ((offset + 50) as f64) < total } else { source.len() == 50 };
+        let has_more = if total.is_finite() {
+            ((offset + 50) as f64) < total
+        } else {
+            source.len() == 50
+        };
         let n = events.len();
         Ok(json_response(json!({
             "events": events,

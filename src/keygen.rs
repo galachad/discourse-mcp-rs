@@ -107,11 +107,18 @@ fn site_url(site: &str, path: &str) -> anyhow::Result<url::Url> {
     url::Url::parse(&s).map_err(|_| anyhow!("Invalid URL"))
 }
 
-pub fn build_authorization_url(o: &Options, public_key: &str, nonce: &str) -> anyhow::Result<String> {
+pub fn build_authorization_url(
+    o: &Options,
+    public_key: &str,
+    nonce: &str,
+) -> anyhow::Result<String> {
     let mut url = site_url(&o.site, "/user-api-key/new")?;
     url.query_pairs_mut()
         .clear()
-        .append_pair("application_name", or_default(&o.application_name, DEFAULT_APPLICATION_NAME))
+        .append_pair(
+            "application_name",
+            or_default(&o.application_name, DEFAULT_APPLICATION_NAME),
+        )
         .append_pair("client_id", or_default(&o.client_id, DEFAULT_CLIENT_ID))
         .append_pair("scopes", or_default(&o.scopes, DEFAULT_SCOPES))
         .append_pair("public_key", public_key)
@@ -140,7 +147,11 @@ fn lenient_base64(s: &str) -> Vec<u8> {
     engine.decode(&cleaned[..usable]).unwrap_or_default()
 }
 
-pub fn decrypt_payload(encrypted: &str, key: &RsaPrivateKey, padding: Padding) -> anyhow::Result<(String, String)> {
+pub fn decrypt_payload(
+    encrypted: &str,
+    key: &RsaPrivateKey,
+    padding: Padding,
+) -> anyhow::Result<(String, String)> {
     let inner = || -> anyhow::Result<(String, String)> {
         let buf = lenient_base64(encrypted);
         let plain = match padding {
@@ -165,16 +176,29 @@ pub fn decrypt_payload(encrypted: &str, key: &RsaPrivateKey, padding: Padding) -
 async fn response_error(res: reqwest::Response) -> anyhow::Error {
     let status = res.status().as_u16();
     let body = res.text().await.unwrap_or_default();
-    let detail = if body.is_empty() { String::new() } else { format!(": {body}") };
+    let detail = if body.is_empty() {
+        String::new()
+    } else {
+        format!(": {body}")
+    };
     anyhow!("Request failed with HTTP {status}{detail}")
 }
 
 fn http() -> reqwest::Client {
-    reqwest::Client::builder().user_agent(crate::http::USER_AGENT).build().expect("http client")
+    reqwest::Client::builder()
+        .user_agent(crate::http::USER_AGENT)
+        .build()
+        .expect("http client")
 }
 
-pub async fn supports_device_authorization(client: &reqwest::Client, site: &str) -> anyhow::Result<bool> {
-    let res = client.head(site_url(site, "/user-api-key/new")?).send().await?;
+pub async fn supports_device_authorization(
+    client: &reqwest::Client,
+    site: &str,
+) -> anyhow::Result<bool> {
+    let res = client
+        .head(site_url(site, "/user-api-key/new")?)
+        .send()
+        .await?;
     let status = res.status().as_u16();
     if status == 404 || status == 405 {
         return Ok(false);
@@ -221,10 +245,20 @@ pub async fn create_device_authorization(
     let body: Value = serde_json::from_str(&res.text().await?)?;
     let device_re = regex::Regex::new(r"(?i)^[a-f\d]{64}$").unwrap();
     let user_re = regex::Regex::new(r"^[A-Z2-9]{4}-[A-Z2-9]{4}$").unwrap();
-    let positive = |k: &str| body.get(k).and_then(Value::as_f64).filter(|n| n.is_finite() && *n > 0.0);
+    let positive = |k: &str| {
+        body.get(k)
+            .and_then(Value::as_f64)
+            .filter(|n| n.is_finite() && *n > 0.0)
+    };
     let with_request = body.get("verification_uri_with_request");
-    let valid = body.get("device_code").and_then(Value::as_str).is_some_and(|s| device_re.is_match(s))
-        && body.get("user_code").and_then(Value::as_str).is_some_and(|s| user_re.is_match(s))
+    let valid = body
+        .get("device_code")
+        .and_then(Value::as_str)
+        .is_some_and(|s| device_re.is_match(s))
+        && body
+            .get("user_code")
+            .and_then(Value::as_str)
+            .is_some_and(|s| user_re.is_match(s))
         && body.get("verification_uri").is_some_and(can_parse)
         && with_request.is_none_or(can_parse)
         && positive("expires_in").is_some()
@@ -301,7 +335,10 @@ pub fn save_to_profile(path: &str, site: &str, key: &str, client_id: &str) -> an
         Some(Value::Array(a)) => a.clone(),
         Some(_) => bail!("profile.auth_pairs.filter is not a function"),
     };
-    let mut pairs: Vec<Value> = pairs.into_iter().filter(|p| p.get("site").and_then(Value::as_str) != Some(site)).collect();
+    let mut pairs: Vec<Value> = pairs
+        .into_iter()
+        .filter(|p| p.get("site").and_then(Value::as_str) != Some(site))
+        .collect();
     pairs.push(json!({ "site": site, "user_api_key": key, "user_api_client_id": client_id }));
     profile["auth_pairs"] = Value::Array(pairs);
     std::fs::write(path, serde_json::to_string_pretty(&profile)?)?;
@@ -323,39 +360,52 @@ async fn generate(o: Options) -> anyhow::Result<()> {
     let (public_key, private_key) = generate_key_pair()?;
     let nonce = match o.nonce.as_deref().filter(|n| !n.is_empty()) {
         Some(n) => n.to_string(),
-        None => rand::random::<[u8; 32]>().iter().map(|b| format!("{b:02x}")).collect(),
+        None => rand::random::<[u8; 32]>()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect(),
     };
     eprintln!("✓ Key pair generated\n");
     let client = http();
     let use_payload = o.payload.as_deref().is_some_and(|p| !p.is_empty());
-    let (encrypted, padding) = if !use_payload && supports_device_authorization(&client, &o.site).await? {
-        eprintln!("Requesting device authorization...");
-        let auth = create_device_authorization(&client, &o, &public_key, &nonce).await?;
-        let uri = auth.verification_uri_with_request.clone().filter(|s| !s.is_empty()).unwrap_or(auth.verification_uri.clone());
-        eprintln!("\nOpen this URL in your browser:\n");
-        eprintln!("{uri}");
-        eprintln!("\nEnter this code when prompted: {}", auth.user_code);
-        eprintln!("\nWaiting for authorization...");
-        (poll_device_authorization(&client, &o.site, &auth).await?, Padding::Oaep)
-    } else {
-        let auth_url = build_authorization_url(&o, &public_key, &nonce)?;
-        eprintln!("This Discourse site does not support device authorization.");
-        eprintln!("Please visit this URL to authorize the application:\n");
-        eprintln!("{auth_url}");
-        eprintln!();
-        let payload = match o.payload.clone().filter(|p| !p.is_empty()) {
-            Some(p) => p,
-            None => {
-                eprintln!("After authorizing, copy the encrypted payload displayed by Discourse.\n");
-                let p = prompt("Paste the encrypted payload here: ");
-                if p.is_empty() {
-                    bail!("No payload provided");
+    let (encrypted, padding) =
+        if !use_payload && supports_device_authorization(&client, &o.site).await? {
+            eprintln!("Requesting device authorization...");
+            let auth = create_device_authorization(&client, &o, &public_key, &nonce).await?;
+            let uri = auth
+                .verification_uri_with_request
+                .clone()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(auth.verification_uri.clone());
+            eprintln!("\nOpen this URL in your browser:\n");
+            eprintln!("{uri}");
+            eprintln!("\nEnter this code when prompted: {}", auth.user_code);
+            eprintln!("\nWaiting for authorization...");
+            (
+                poll_device_authorization(&client, &o.site, &auth).await?,
+                Padding::Oaep,
+            )
+        } else {
+            let auth_url = build_authorization_url(&o, &public_key, &nonce)?;
+            eprintln!("This Discourse site does not support device authorization.");
+            eprintln!("Please visit this URL to authorize the application:\n");
+            eprintln!("{auth_url}");
+            eprintln!();
+            let payload = match o.payload.clone().filter(|p| !p.is_empty()) {
+                Some(p) => p,
+                None => {
+                    eprintln!(
+                        "After authorizing, copy the encrypted payload displayed by Discourse.\n"
+                    );
+                    let p = prompt("Paste the encrypted payload here: ");
+                    if p.is_empty() {
+                        bail!("No payload provided");
+                    }
+                    p
                 }
-                p
-            }
+            };
+            (payload, Padding::Pkcs1)
         };
-        (payload, Padding::Pkcs1)
-    };
     eprintln!("\nDecrypting payload...");
     let (key, got_nonce) = decrypt_payload(&encrypted, &private_key, padding)?;
     if got_nonce != nonce {
@@ -366,12 +416,17 @@ async fn generate(o: Options) -> anyhow::Result<()> {
     if let Some(path) = o.save_to.as_deref().filter(|p| !p.is_empty()) {
         save_to_profile(path, &o.site, &key, &client_id)?;
         eprintln!("✓ Saved to profile: {path}\n");
-        println!("{}", serde_json::to_string_pretty(&json!({ "success": true, "profile": path }))?);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({ "success": true, "profile": path }))?
+        );
     } else {
         eprintln!("Add this to your auth_pairs configuration:\n");
         println!(
             "{}",
-            serde_json::to_string_pretty(&json!({ "site": o.site, "user_api_key": key, "user_api_client_id": client_id }))?
+            serde_json::to_string_pretty(
+                &json!({ "site": o.site, "user_api_key": key, "user_api_client_id": client_id })
+            )?
         );
         eprintln!("\nOr use --save-to <profile.json> to save automatically.");
     }
@@ -405,7 +460,16 @@ mod tests {
     #[test]
     fn parses_flags_and_help() {
         let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let o = parse(&a(&["--site", "https://x", "--nonce=007", "--client-id", "c", "--save-to", "p.json"])).unwrap();
+        let o = parse(&a(&[
+            "--site",
+            "https://x",
+            "--nonce=007",
+            "--client-id",
+            "c",
+            "--save-to",
+            "p.json",
+        ]))
+        .unwrap();
         assert_eq!(o.site, "https://x");
         assert_eq!(o.nonce.as_deref(), Some("007"));
         assert_eq!(o.client_id.as_deref(), Some("c"));
@@ -416,7 +480,10 @@ mod tests {
 
     #[test]
     fn authorization_url_has_defaults() {
-        let o = Options { site: "https://forum.example.com//".into(), ..Default::default() };
+        let o = Options {
+            site: "https://forum.example.com//".into(),
+            ..Default::default()
+        };
         let u = build_authorization_url(&o, "PUB KEY", "n1").unwrap();
         assert_eq!(
             u,
@@ -431,16 +498,30 @@ mod tests {
         let msg = br#"{"key":"abc","nonce":"n","push":false,"api":4}"#;
         let mut rng = rand_core::OsRng;
         let p1 = public.encrypt(&mut rng, Pkcs1v15Encrypt, msg).unwrap();
-        let p2 = public.encrypt(&mut rng, Oaep::new::<sha1::Sha1>(), msg).unwrap();
+        let p2 = public
+            .encrypt(&mut rng, Oaep::new::<sha1::Sha1>(), msg)
+            .unwrap();
         let b = |v: &[u8]| base64::engine::general_purpose::STANDARD.encode(v);
-        assert_eq!(decrypt_payload(&b(&p1), &private, Padding::Pkcs1).unwrap(), ("abc".into(), "n".into()));
-        let with_ws = format!("{}\n", b(&p2));
-        assert_eq!(decrypt_payload(&with_ws, &private, Padding::Oaep).unwrap(), ("abc".into(), "n".into()));
-        let err = decrypt_payload(&b(&p1), &private, Padding::Oaep).unwrap_err().to_string();
-        assert!(err.starts_with("Failed to decrypt payload: "), "{err}");
-        let nokey = public.encrypt(&mut rng, Pkcs1v15Encrypt, br#"{"nonce":"n"}"#).unwrap();
         assert_eq!(
-            decrypt_payload(&b(&nokey), &private, Padding::Pkcs1).unwrap_err().to_string(),
+            decrypt_payload(&b(&p1), &private, Padding::Pkcs1).unwrap(),
+            ("abc".into(), "n".into())
+        );
+        let with_ws = format!("{}\n", b(&p2));
+        assert_eq!(
+            decrypt_payload(&with_ws, &private, Padding::Oaep).unwrap(),
+            ("abc".into(), "n".into())
+        );
+        let err = decrypt_payload(&b(&p1), &private, Padding::Oaep)
+            .unwrap_err()
+            .to_string();
+        assert!(err.starts_with("Failed to decrypt payload: "), "{err}");
+        let nokey = public
+            .encrypt(&mut rng, Pkcs1v15Encrypt, br#"{"nonce":"n"}"#)
+            .unwrap();
+        assert_eq!(
+            decrypt_payload(&b(&nokey), &private, Padding::Pkcs1)
+                .unwrap_err()
+                .to_string(),
             "Failed to decrypt payload: missing 'key' field"
         );
     }

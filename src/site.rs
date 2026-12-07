@@ -54,11 +54,21 @@ struct Inner {
 
 impl SiteState {
     pub fn new(logger: Arc<Logger>, timeout_ms: u64, overrides: Vec<AuthOverride>) -> Self {
-        Self { logger, timeout_ms, overrides, inner: Mutex::new(Inner::default()) }
+        Self {
+            logger,
+            timeout_ms,
+            overrides,
+            inner: Mutex::new(Inner::default()),
+        }
     }
 
     pub fn site_base(&self) -> Option<String> {
-        self.inner.lock().unwrap().current.as_ref().map(|(b, _)| b.clone())
+        self.inner
+            .lock()
+            .unwrap()
+            .current
+            .as_ref()
+            .map(|(b, _)| b.clone())
     }
 
     pub fn ensure_selected(&self) -> anyhow::Result<(String, Arc<HttpClient>)> {
@@ -90,8 +100,18 @@ impl SiteState {
             (Some(u), Some(p)) if !u.is_empty() && !p.is_empty() => Some((u.clone(), p.clone())),
             _ => None,
         });
-        let client = Arc::new(HttpClient::new(&base, self.timeout_ms, self.logger.clone(), auth, basic)?);
-        self.inner.lock().unwrap().cache.insert(base.clone(), client.clone());
+        let client = Arc::new(HttpClient::new(
+            &base,
+            self.timeout_ms,
+            self.logger.clone(),
+            auth,
+            basic,
+        )?);
+        self.inner
+            .lock()
+            .unwrap()
+            .cache
+            .insert(base.clone(), client.clone());
         Ok((base, client))
     }
 
@@ -102,19 +122,26 @@ impl SiteState {
     }
 
     fn find_override(&self, base: &str) -> Option<&AuthOverride> {
-        self.overrides
-            .iter()
-            .find(|o| normalize_base(&o.site).map(|b| b == base).unwrap_or(false) || same_origin(&o.site, base))
+        self.overrides.iter().find(|o| {
+            normalize_base(&o.site).map(|b| b == base).unwrap_or(false)
+                || same_origin(&o.site, base)
+        })
     }
 }
 
 fn resolve_auth(m: Option<&AuthOverride>) -> AuthMode {
     if let Some(o) = m {
         if let Some(k) = o.user_api_key.as_ref().filter(|k| !k.is_empty()) {
-            return AuthMode::UserApiKey { key: k.clone(), client_id: o.user_api_client_id.clone() };
+            return AuthMode::UserApiKey {
+                key: k.clone(),
+                client_id: o.user_api_client_id.clone(),
+            };
         }
         if let Some(k) = o.api_key.as_ref().filter(|k| !k.is_empty()) {
-            return AuthMode::ApiKey { key: k.clone(), username: o.api_username.clone() };
+            return AuthMode::ApiKey {
+                key: k.clone(),
+                username: o.api_username.clone(),
+            };
         }
     }
     AuthMode::None
@@ -122,7 +149,11 @@ fn resolve_auth(m: Option<&AuthOverride>) -> AuthMode {
 
 fn same_origin(a: &str, b: &str) -> bool {
     match (url::Url::parse(a), url::Url::parse(b)) {
-        (Ok(ua), Ok(ub)) => ua.scheme() == ub.scheme() && ua.host_str() == ub.host_str() && ua.port_or_known_default() == ub.port_or_known_default(),
+        (Ok(ua), Ok(ub)) => {
+            ua.scheme() == ub.scheme()
+                && ua.host_str() == ub.host_str()
+                && ua.port_or_known_default() == ub.port_or_known_default()
+        }
         _ => false,
     }
 }
@@ -134,7 +165,10 @@ mod tests {
     #[test]
     fn normalizes() {
         assert_eq!(normalize_base("https://x.org/").unwrap(), "https://x.org");
-        assert_eq!(normalize_base("https://x.org/forum/?a=1#h").unwrap(), "https://x.org/forum");
+        assert_eq!(
+            normalize_base("https://x.org/forum/?a=1#h").unwrap(),
+            "https://x.org/forum"
+        );
     }
 
     #[test]

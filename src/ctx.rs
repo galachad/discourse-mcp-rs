@@ -82,7 +82,13 @@ pub struct Ctx {
 impl Ctx {
     pub fn new(site: Arc<SiteState>, logger: Arc<Logger>, opts: Options) -> Self {
         let (tx, _rx) = tokio::sync::watch::channel(0);
-        Self { site, logger, opts, remote_tools: Mutex::new(Vec::new()), tools_changed: tx }
+        Self {
+            site,
+            logger,
+            opts,
+            remote_tools: Mutex::new(Vec::new()),
+            tools_changed: tx,
+        }
     }
 
     pub fn max_read(&self) -> usize {

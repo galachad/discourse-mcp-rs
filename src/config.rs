@@ -67,7 +67,11 @@ pub fn top_level_metadata(args: &[String]) -> Option<&'static str> {
 }
 
 #[derive(Parser, Debug, Default)]
-#[command(name = "discourse-mcp", disable_help_flag = true, disable_version_flag = true)]
+#[command(
+    name = "discourse-mcp",
+    disable_help_flag = true,
+    disable_version_flag = true
+)]
 pub struct Flags {
     #[arg(long)]
     pub profile: Option<String>,
@@ -93,7 +97,11 @@ pub struct Flags {
     pub tools_mode: Option<String>,
     #[arg(long)]
     pub toolsets: Option<String>,
-    #[arg(long = "default-search", alias = "default_search", allow_hyphen_values = true)]
+    #[arg(
+        long = "default-search",
+        alias = "default_search",
+        allow_hyphen_values = true
+    )]
     pub default_search: Option<String>,
     #[arg(long = "max-read-length", alias = "max_read_length")]
     pub max_read_length: Option<u64>,
@@ -129,6 +137,8 @@ pub struct Profile {
     pub allow_writes: Option<bool>,
     pub timeout_ms: Option<u64>,
     pub concurrency: Option<u64>,
+    /// Reserved compatibility option (accepted, unused), as in the original.
+    #[allow(dead_code)]
     pub cache_dir: Option<String>,
     pub log_level: Option<String>,
     pub show_emails: Option<bool>,
@@ -155,6 +165,8 @@ pub struct Config {
     pub allow_writes: bool,
     pub timeout_ms: u64,
     pub concurrency: u64,
+    /// Reserved compatibility option (accepted, unused), as in the original.
+    #[allow(dead_code)]
     pub cache_dir: Option<String>,
     pub log_level: LogLevel,
     pub show_emails: bool,
@@ -180,9 +192,12 @@ pub fn expand_home(path: &str) -> PathBuf {
 }
 
 pub fn load_profile(path: Option<&str>) -> anyhow::Result<Profile> {
-    let Some(p) = path else { return Ok(Profile::default()) };
+    let Some(p) = path else {
+        return Ok(Profile::default());
+    };
     let res: anyhow::Result<Profile> = (|| {
-        let txt = std::fs::read_to_string(expand_home(p)).with_context(|| format!("cannot read {p}"))?;
+        let txt =
+            std::fs::read_to_string(expand_home(p)).with_context(|| format!("cannot read {p}"))?;
         let raw: Value = serde_json::from_str(&txt)?;
         serde_json::from_value(raw).map_err(|e| anyhow::anyhow!("Invalid profile JSON: {e}"))
     })();
@@ -194,26 +209,31 @@ fn parse_auth_pairs(v: &str, source: &str) -> anyhow::Result<Option<Vec<AuthOver
     if t.is_empty() {
         return Ok(None);
     }
-    let parsed: Value = serde_json::from_str(t).map_err(|e| anyhow::anyhow!("Failed to parse auth_pairs {source} as JSON: {e}"))?;
+    let parsed: Value = serde_json::from_str(t)
+        .map_err(|e| anyhow::anyhow!("Failed to parse auth_pairs {source} as JSON: {e}"))?;
     if !parsed.is_array() {
         bail!("auth_pairs {source} must be a JSON array");
     }
-    let list: Vec<AuthOverride> =
-        serde_json::from_value(parsed).map_err(|e| anyhow::anyhow!("Invalid configuration: auth_pairs {source}: {e}"))?;
+    let list: Vec<AuthOverride> = serde_json::from_value(parsed)
+        .map_err(|e| anyhow::anyhow!("Invalid configuration: auth_pairs {source}: {e}"))?;
     Ok(Some(list))
 }
 
 fn parse_upload_paths(v: &str, source: &str) -> anyhow::Result<Vec<String>> {
     let t = v.trim();
     if t.starts_with('[') {
-        let parsed: Value =
-            serde_json::from_str(t).map_err(|e| anyhow::anyhow!("Failed to parse allowed_upload_paths {source} as JSON: {e}"))?;
+        let parsed: Value = serde_json::from_str(t).map_err(|e| {
+            anyhow::anyhow!("Failed to parse allowed_upload_paths {source} as JSON: {e}")
+        })?;
         let Value::Array(items) = parsed else {
             bail!("allowed_upload_paths {source} must be an array");
         };
         return Ok(items.iter().map(crate::js::js_string).collect());
     }
-    Ok(v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
+    Ok(v.split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect())
 }
 
 pub fn merge(profile: Profile, flags: Flags) -> anyhow::Result<Config> {
@@ -225,19 +245,35 @@ pub fn merge(profile: Profile, flags: Flags) -> anyhow::Result<Config> {
     .unwrap_or_default();
     for p in &auth_pairs {
         if url::Url::parse(&p.site).is_err() {
-            bail!("Invalid configuration: auth_pairs site must be a URL: {}", p.site);
+            bail!(
+                "Invalid configuration: auth_pairs site must be a URL: {}",
+                p.site
+            );
         }
     }
-    let log_level_s = flags.log_level.or(profile.log_level).unwrap_or_else(|| "info".into());
-    let log_level =
-        LogLevel::parse(&log_level_s).ok_or_else(|| anyhow::anyhow!("Invalid configuration: log_level must be silent, error, info, or debug"))?;
-    let tools_mode_s = flags.tools_mode.or(profile.tools_mode).unwrap_or_else(|| "auto".into());
-    let tools_mode = ToolsMode::parse(&tools_mode_s)
-        .ok_or_else(|| anyhow::anyhow!("Invalid configuration: tools_mode must be auto, discourse_api_only, or tool_exec_api"))?;
+    let log_level_s = flags
+        .log_level
+        .or(profile.log_level)
+        .unwrap_or_else(|| "info".into());
+    let log_level = LogLevel::parse(&log_level_s).ok_or_else(|| {
+        anyhow::anyhow!("Invalid configuration: log_level must be silent, error, info, or debug")
+    })?;
+    let tools_mode_s = flags
+        .tools_mode
+        .or(profile.tools_mode)
+        .unwrap_or_else(|| "auto".into());
+    let tools_mode = ToolsMode::parse(&tools_mode_s).ok_or_else(|| {
+        anyhow::anyhow!(
+            "Invalid configuration: tools_mode must be auto, discourse_api_only, or tool_exec_api"
+        )
+    })?;
     let toolsets = match flags.toolsets {
         Some(t) => Some(crate::catalog::parse_toolsets(&[t], "from CLI")?),
         None => match profile.toolsets {
-            Some(t) => Some(crate::catalog::parse_toolsets(&t.into_vec(), "from profile")?),
+            Some(t) => Some(crate::catalog::parse_toolsets(
+                &t.into_vec(),
+                "from profile",
+            )?),
             None => None,
         },
     };
@@ -249,7 +285,12 @@ pub fn merge(profile: Profile, flags: Flags) -> anyhow::Result<Config> {
             None => None,
         },
     };
-    let transport = match flags.transport.or(profile.transport).as_deref().unwrap_or("stdio") {
+    let transport = match flags
+        .transport
+        .or(profile.transport)
+        .as_deref()
+        .unwrap_or("stdio")
+    {
         "stdio" => Transport::Stdio,
         "http" => Transport::Http,
         other => bail!("Invalid configuration: transport must be stdio or http, got {other}"),
@@ -271,7 +312,11 @@ pub fn merge(profile: Profile, flags: Flags) -> anyhow::Result<Config> {
         auth_pairs,
         read_only: flags.read_only.or(profile.read_only),
         allow_writes: flags.allow_writes.or(profile.allow_writes).unwrap_or(false),
-        timeout_ms: positive(flags.timeout_ms.or(profile.timeout_ms), "timeout_ms", DEFAULT_TIMEOUT_MS)?,
+        timeout_ms: positive(
+            flags.timeout_ms.or(profile.timeout_ms),
+            "timeout_ms",
+            DEFAULT_TIMEOUT_MS,
+        )?,
         concurrency: positive(flags.concurrency.or(profile.concurrency), "concurrency", 4)?,
         cache_dir: flags.cache_dir.or(profile.cache_dir),
         log_level,
@@ -280,7 +325,11 @@ pub fn merge(profile: Profile, flags: Flags) -> anyhow::Result<Config> {
         toolsets,
         site,
         default_search: flags.default_search.or(profile.default_search),
-        max_read_length: positive(flags.max_read_length.or(profile.max_read_length), "max_read_length", 50_000)? as usize,
+        max_read_length: positive(
+            flags.max_read_length.or(profile.max_read_length),
+            "max_read_length",
+            50_000,
+        )? as usize,
         transport,
         port: match flags.port.or(profile.port) {
             Some(0) => bail!("Invalid configuration: port must be a positive integer"),
@@ -309,7 +358,14 @@ mod tests {
 
     #[test]
     fn flag_spellings_and_bool_forms() {
-        let f = flags(&["--allow_writes", "--log-level", "debug", "--default-search", "-tag:x", "--show_emails=false"]);
+        let f = flags(&[
+            "--allow_writes",
+            "--log-level",
+            "debug",
+            "--default-search",
+            "-tag:x",
+            "--show_emails=false",
+        ]);
         assert_eq!(f.allow_writes, Some(true));
         assert_eq!(f.show_emails, Some(false));
         assert_eq!(f.default_search.as_deref(), Some("-tag:x"));
@@ -334,28 +390,53 @@ mod tests {
 
     #[test]
     fn read_only_conflicts_with_writes() {
-        assert!(merge(Profile::default(), flags(&["--allow_writes", "--read_only", "true"])).is_err());
+        assert!(
+            merge(
+                Profile::default(),
+                flags(&["--allow_writes", "--read_only", "true"])
+            )
+            .is_err()
+        );
         assert!(merge(Profile::default(), flags(&["--read_only", "false"])).is_ok());
     }
 
     #[test]
     fn strict_profile_and_auth_pairs() {
         assert!(serde_json::from_value::<Profile>(serde_json::json!({"bogus": 1})).is_err());
-        assert!(merge(Profile::default(), flags(&["--auth_pairs", r#"[{"site":"https://x","nope":1}]"#])).is_err());
-        assert!(merge(Profile::default(), flags(&["--auth_pairs", r#"{"site":"https://x"}"#])).is_err());
+        assert!(
+            merge(
+                Profile::default(),
+                flags(&["--auth_pairs", r#"[{"site":"https://x","nope":1}]"#])
+            )
+            .is_err()
+        );
+        assert!(
+            merge(
+                Profile::default(),
+                flags(&["--auth_pairs", r#"{"site":"https://x"}"#])
+            )
+            .is_err()
+        );
         assert!(merge(Profile::default(), flags(&["--toolsets", "bogus"])).is_err());
     }
 
     #[test]
     fn upload_paths_json_or_csv() {
-        let c = merge(Profile::default(), flags(&["--allowed_upload_paths", r#"["/x","/y"]"#])).unwrap();
+        let c = merge(
+            Profile::default(),
+            flags(&["--allowed_upload_paths", r#"["/x","/y"]"#]),
+        )
+        .unwrap();
         assert_eq!(c.allowed_upload_paths.unwrap(), vec!["/x", "/y"]);
     }
 
     #[test]
     fn metadata_detection() {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-        assert_eq!(top_level_metadata(&s(&["--site", "x", "help"])), Some("help"));
+        assert_eq!(
+            top_level_metadata(&s(&["--site", "x", "help"])),
+            Some("help")
+        );
         assert_eq!(top_level_metadata(&s(&["-v"])), Some("version"));
         assert_eq!(top_level_metadata(&s(&["--", "help"])), None);
     }

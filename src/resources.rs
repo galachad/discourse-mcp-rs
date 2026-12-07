@@ -29,7 +29,11 @@ pub fn list(ctx: &Ctx) -> Vec<Value> {
 }
 
 fn guide_enabled(ctx: &Ctx) -> bool {
-    ctx.opts.toolsets.as_ref().map(|t| t.iter().any(|s| s == "ai_custom_tools")).unwrap_or(false)
+    ctx.opts
+        .toolsets
+        .as_ref()
+        .map(|t| t.iter().any(|s| s == "ai_custom_tools"))
+        .unwrap_or(false)
 }
 
 pub fn templates() -> Vec<Value> {
@@ -62,7 +66,8 @@ pub async fn read(ctx: &Ctx, uri: &str) -> Result<Value, ReadError> {
             let (_, client) = ctx.site.ensure_selected().map_err(internal)?;
             let v = match client.get("/tags.json").await {
                 Ok(data) => {
-                    let tags: Vec<Value> = arr(get(&data, "tags")).iter().map(transform_tag).collect();
+                    let tags: Vec<Value> =
+                        arr(get(&data, "tags")).iter().map(transform_tag).collect();
                     json!({ "tags": tags, "meta": { "total": tags.len() } })
                 }
                 Err(_) => json!({ "tags": [], "meta": { "total": 0 } }),
@@ -73,11 +78,15 @@ pub async fn read(ctx: &Ctx, uri: &str) -> Result<Value, ReadError> {
             let (_, client) = ctx.site.ensure_selected().map_err(internal)?;
             let v = match client.get("/chat/api/channels").await {
                 Ok(data) => {
-                    let ch: Vec<Value> = arr(get(&data, "channels")).iter().map(transform_chat_channel).collect();
+                    let ch: Vec<Value> = arr(get(&data, "channels"))
+                        .iter()
+                        .map(transform_chat_channel)
+                        .collect();
                     json!({ "channels": ch, "meta": { "total": ch.len() } })
                 }
                 Err(e) => {
-                    ctx.logger.error(&format!("Failed to fetch chat channels: {e}"));
+                    ctx.logger
+                        .error(&format!("Failed to fetch chat channels: {e}"));
                     json!({ "channels": [], "meta": { "total": 0 } })
                 }
             };
@@ -88,14 +97,20 @@ pub async fn read(ctx: &Ctx, uri: &str) -> Result<Value, ReadError> {
             let v = match client.get("/chat/api/me/channels").await {
                 Ok(data) => {
                     let tracking = or([get(&data, "tracking"), Some(&json!({}))]);
-                    let p: Vec<Value> = arr(get(&data, "public_channels")).iter().map(|c| transform_user_chat_channel(c, &tracking)).collect();
-                    let d: Vec<Value> =
-                        arr(get(&data, "direct_message_channels")).iter().map(|c| transform_user_chat_channel(c, &tracking)).collect();
+                    let p: Vec<Value> = arr(get(&data, "public_channels"))
+                        .iter()
+                        .map(|c| transform_user_chat_channel(c, &tracking))
+                        .collect();
+                    let d: Vec<Value> = arr(get(&data, "direct_message_channels"))
+                        .iter()
+                        .map(|c| transform_user_chat_channel(c, &tracking))
+                        .collect();
                     let total = p.len() + d.len();
                     json!({ "public_channels": p, "dm_channels": d, "meta": { "total": total } })
                 }
                 Err(e) => {
-                    ctx.logger.error(&format!("Failed to fetch user chat channels: {e}"));
+                    ctx.logger
+                        .error(&format!("Failed to fetch user chat channels: {e}"));
                     json!({ "public_channels": [], "dm_channels": [], "meta": { "total": 0 } })
                 }
             };
@@ -105,7 +120,10 @@ pub async fn read(ctx: &Ctx, uri: &str) -> Result<Value, ReadError> {
             let (_, client) = ctx.site.ensure_selected().map_err(internal)?;
             let v = match client.get("/drafts.json").await {
                 Ok(data) => {
-                    let d: Vec<Value> = arr(get(&data, "drafts")).iter().map(transform_draft).collect();
+                    let d: Vec<Value> = arr(get(&data, "drafts"))
+                        .iter()
+                        .map(transform_draft)
+                        .collect();
                     json!({ "drafts": d, "meta": { "total": d.len() } })
                 }
                 Err(e) => {
@@ -119,20 +137,31 @@ pub async fn read(ctx: &Ctx, uri: &str) -> Result<Value, ReadError> {
         "discourse://explorer/queries" => explorer_queries(ctx, uri, 1).await,
         GUIDE_URI if guide_enabled(ctx) => {
             if require_admin(&ctx.site).is_some() {
-                return Err(ReadError::Internal("Selected-site admin API credentials are required to read this resource.".into()));
+                return Err(ReadError::Internal(
+                    "Selected-site admin API credentials are required to read this resource."
+                        .into(),
+                ));
             }
             match crate::tools::ai_custom::load_live_guide(ctx).await {
                 Ok(text) => Ok(content(uri, "text/javascript", text)),
-                Err(e) => Err(ReadError::Internal(format!("Failed to load the live empty_tool preamble: {e}"))),
+                Err(e) => Err(ReadError::Internal(format!(
+                    "Failed to load the live empty_tool preamble: {e}"
+                ))),
             }
         }
         _ => {
             if let Some(t) = uri.strip_prefix("discourse://explorer/schema/") {
-                let decoded = percent_encoding::percent_decode_str(t).decode_utf8_lossy().to_string();
+                let decoded = percent_encoding::percent_decode_str(t)
+                    .decode_utf8_lossy()
+                    .to_string();
                 return explorer_schema(ctx, uri, Some(decoded)).await;
             }
             if let Some(p) = uri.strip_prefix("discourse://explorer/queries/") {
-                let digits: String = p.trim_start().chars().take_while(|c| c.is_ascii_digit() || *c == '-' || *c == '+').collect();
+                let digits: String = p
+                    .trim_start()
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit() || *c == '-' || *c == '+')
+                    .collect();
                 let page = digits.parse::<i64>().ok().filter(|n| *n != 0).unwrap_or(1);
                 return explorer_queries(ctx, uri, page).await;
             }
@@ -144,34 +173,63 @@ pub async fn read(ctx: &Ctx, uri: &str) -> Result<Value, ReadError> {
 async fn categories(ctx: &Ctx, uri: &str) -> Value {
     let res: anyhow::Result<Value> = async {
         let (_, client) = ctx.site.ensure_selected()?;
-        let dir = fetch_all_categories(&client, ctx.site.auth_type(None) != "none", None, &TraversalOptions::default()).await?;
+        let dir = fetch_all_categories(
+            &client,
+            ctx.site.auth_type(None) != "none",
+            None,
+            &TraversalOptions::default(),
+        )
+        .await?;
         if dir.meta.get("truncated_reason") == Some(&json!("upstream_error"))
-            && dir.meta.get("error").and_then(Value::as_str).map(|e| e.starts_with("Malformed")).unwrap_or(false)
+            && dir
+                .meta
+                .get("error")
+                .and_then(Value::as_str)
+                .map(|e| e.starts_with("Malformed"))
+                .unwrap_or(false)
         {
             anyhow::bail!("{}", dir.meta["error"].as_str().unwrap_or_default());
         }
         let mut by_id: Vec<Value> = dir.categories.clone();
         let ids: Vec<Value> = dir.categories.iter().map(|c| c["id"].clone()).collect();
         for chunk in ids.chunks(50) {
-            let q: Vec<String> = chunk.iter().map(|id| format!("ids[]={}", encode_component(&js_string(id)))).collect();
-            match client.get_cached(&format!("/categories/find.json?include_permissions=true&{}", q.join("&")), 30_000).await {
+            let q: Vec<String> = chunk
+                .iter()
+                .map(|id| format!("ids[]={}", encode_component(&js_string(id))))
+                .collect();
+            match client
+                .get_cached(
+                    &format!(
+                        "/categories/find.json?include_permissions=true&{}",
+                        q.join("&")
+                    ),
+                    30_000,
+                )
+                .await
+            {
                 Ok(found) => {
                     for raw in arr(get(&found, "categories")) {
                         let cat = match transform_category(raw) {
                             Ok(c) => c,
                             Err(m) => {
-                                ctx.logger.error(&format!("Failed to enrich category permissions: {m}"));
+                                ctx.logger
+                                    .error(&format!("Failed to enrich category permissions: {m}"));
                                 break;
                             }
                         };
                         if let Some(existing) = by_id.iter_mut().find(|c| c["id"] == cat["id"]) {
                             if let Some(p) = cat.get("perms") {
-                                existing.as_object_mut().unwrap().insert("perms".into(), p.clone());
+                                existing
+                                    .as_object_mut()
+                                    .unwrap()
+                                    .insert("perms".into(), p.clone());
                             }
                         }
                     }
                 }
-                Err(e) => ctx.logger.error(&format!("Failed to enrich category permissions: {e}")),
+                Err(e) => ctx
+                    .logger
+                    .error(&format!("Failed to enrich category permissions: {e}")),
             }
         }
         Ok(json!({ "categories": by_id, "meta": dir.meta }))
@@ -180,8 +238,12 @@ async fn categories(ctx: &Ctx, uri: &str) -> Value {
     match res {
         Ok(v) => json_content(uri, &v),
         Err(e) => {
-            ctx.logger.error(&format!("Failed to fetch categories: {e}"));
-            json_content(uri, &json!({ "error": "Failed to fetch category directory", "code": "upstream_error" }))
+            ctx.logger
+                .error(&format!("Failed to fetch categories: {e}"));
+            json_content(
+                uri,
+                &json!({ "error": "Failed to fetch category directory", "code": "upstream_error" }),
+            )
         }
     }
 }
@@ -191,15 +253,27 @@ async fn groups(ctx: &Ctx, uri: &str) -> Value {
         let (_, client) = ctx.site.ensure_selected()?;
         let dir = fetch_all_groups(&client, &TraversalOptions::default()).await?;
         if dir.meta.get("truncated_reason") == Some(&json!("upstream_error"))
-            && dir.meta.get("error").and_then(Value::as_str).map(|e| e.starts_with("Malformed")).unwrap_or(false)
+            && dir
+                .meta
+                .get("error")
+                .and_then(Value::as_str)
+                .map(|e| e.starts_with("Malformed"))
+                .unwrap_or(false)
         {
             anyhow::bail!("{}", dir.meta["error"].as_str().unwrap_or_default());
         }
         let mut m = serde_json::Map::new();
-        m.insert("groups".into(), Value::Array(dir.groups.iter().map(transform_group).collect()));
+        m.insert(
+            "groups".into(),
+            Value::Array(dir.groups.iter().map(transform_group).collect()),
+        );
         m.insert("meta".into(), dir.meta.clone());
         insert_some(&mut m, "extras", dir.extras.clone());
-        insert_some(&mut m, "total_rows_groups", dir.total_rows_groups.map(|t| json!(t)));
+        insert_some(
+            &mut m,
+            "total_rows_groups",
+            dir.total_rows_groups.map(|t| json!(t)),
+        );
         insert_some(&mut m, "load_more_groups", dir.load_more_groups.clone());
         Ok(Value::Object(m))
     }
@@ -208,15 +282,35 @@ async fn groups(ctx: &Ctx, uri: &str) -> Value {
         Ok(v) => json_content(uri, &v),
         Err(e) => {
             ctx.logger.error(&format!("Failed to fetch groups: {e}"));
-            json_content(uri, &json!({ "error": "Failed to fetch group directory", "code": "upstream_error" }))
+            json_content(
+                uri,
+                &json!({ "error": "Failed to fetch group directory", "code": "upstream_error" }),
+            )
         }
     }
 }
 
 const CORE_TABLES: &[&str] = &[
-    "users", "user_emails", "user_profiles", "user_stats", "user_actions", "topics", "posts", "categories", "tags",
-    "topic_tags", "groups", "group_users", "notifications", "uploads", "badges", "user_badges", "bookmarks", "likes",
-    "post_actions", "topic_views",
+    "users",
+    "user_emails",
+    "user_profiles",
+    "user_stats",
+    "user_actions",
+    "topics",
+    "posts",
+    "categories",
+    "tags",
+    "topic_tags",
+    "groups",
+    "group_users",
+    "notifications",
+    "uploads",
+    "badges",
+    "user_badges",
+    "bookmarks",
+    "likes",
+    "post_actions",
+    "topic_views",
 ];
 
 fn minimal_type(t: &str) -> String {
@@ -254,12 +348,23 @@ async fn explorer_schema(ctx: &Ctx, uri: &str, tables: Option<String>) -> Result
     if let Some(m) = admin_error_message(ctx) {
         return Ok(content(uri, "text/plain", format!("Error: {m}")));
     }
-    let (_, client) = ctx.site.ensure_selected().map_err(|e| ReadError::Internal(e.to_string()))?;
-    let data = match client.get_cached("/admin/plugins/explorer/schema.json", 60_000).await {
+    let (_, client) = ctx
+        .site
+        .ensure_selected()
+        .map_err(|e| ReadError::Internal(e.to_string()))?;
+    let data = match client
+        .get_cached("/admin/plugins/explorer/schema.json", 60_000)
+        .await
+    {
         Ok(d) => d,
         Err(e) => {
-            ctx.logger.error(&format!("Failed to fetch explorer schema: {e}"));
-            return Ok(content(uri, "text/plain", format!("Error: Failed to fetch schema: {e}")));
+            ctx.logger
+                .error(&format!("Failed to fetch explorer schema: {e}"));
+            return Ok(content(
+                uri,
+                "text/plain",
+                format!("Error: Failed to fetch schema: {e}"),
+            ));
         }
     };
     enum Sel {
@@ -275,7 +380,11 @@ async fn explorer_schema(ctx: &Ctx, uri: &str, tables: Option<String>) -> Result
         explicit = true;
         Sel::All
     } else {
-        let set: Vec<String> = normalized.split(',').map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()).collect();
+        let set: Vec<String> = normalized
+            .split(',')
+            .map(|t| t.trim().to_lowercase())
+            .filter(|t| !t.is_empty())
+            .collect();
         if set.is_empty() {
             core()
         } else {
@@ -293,14 +402,24 @@ async fn explorer_schema(ctx: &Ctx, uri: &str, tables: Option<String>) -> Result
                 continue;
             }
         }
-        let Some(cols) = obj[name].as_array() else { continue };
+        let Some(cols) = obj[name].as_array() else {
+            continue;
+        };
         let defs: Vec<String> = cols
             .iter()
             .map(|c| {
-                let n = js_string(&or([get(c, "column_name"), get(c, "name"), Some(&json!("?"))]));
+                let n = js_string(&or([
+                    get(c, "column_name"),
+                    get(c, "name"),
+                    Some(&json!("?")),
+                ]));
                 let mut suffix = String::new();
                 if n != "id" {
-                    let t = minimal_type(&js_string(&or([get(c, "data_type"), get(c, "type"), Some(&json!(""))])));
+                    let t = minimal_type(&js_string(&or([
+                        get(c, "data_type"),
+                        get(c, "type"),
+                        Some(&json!("")),
+                    ])));
                     if !t.is_empty() {
                         suffix.push_str(&format!(":{t}"));
                     }
@@ -308,7 +427,9 @@ async fn explorer_schema(ctx: &Ctx, uri: &str, tables: Option<String>) -> Result
                 if truthy_opt(get(c, "sensitive")) {
                     suffix.push('*');
                 }
-                if let Some(fk) = or_opt(&[get(c, "fkey_info"), get(c, "fkey")]).and_then(|v| v.as_str().map(str::to_string)) {
+                if let Some(fk) = or_opt(&[get(c, "fkey_info"), get(c, "fkey")])
+                    .and_then(|v| v.as_str().map(str::to_string))
+                {
                     if !fk.is_empty() {
                         suffix.push_str(&format!(">{}", fk.split('.').next().unwrap_or("")));
                     }
@@ -332,19 +453,34 @@ async fn explorer_schema(ctx: &Ctx, uri: &str, tables: Option<String>) -> Result
 fn truncate_clean(s: &str, max: usize) -> String {
     let re = regex::Regex::new(r"\s+").unwrap();
     let cleaned = re.replace_all(s, " ").trim().to_string();
-    if char_len(&cleaned) <= max { cleaned } else { format!("{}...", slice_chars(&cleaned, max - 3)) }
+    if char_len(&cleaned) <= max {
+        cleaned
+    } else {
+        format!("{}...", slice_chars(&cleaned, max - 3))
+    }
 }
 
 async fn explorer_queries(ctx: &Ctx, uri: &str, page: i64) -> Result<Value, ReadError> {
     if let Some(m) = admin_error_message(ctx) {
         return Ok(content(uri, "text/plain", format!("Error: {m}")));
     }
-    let (_, client) = ctx.site.ensure_selected().map_err(|e| ReadError::Internal(e.to_string()))?;
-    let data = match client.get_cached("/admin/plugins/explorer/queries.json", 30_000).await {
+    let (_, client) = ctx
+        .site
+        .ensure_selected()
+        .map_err(|e| ReadError::Internal(e.to_string()))?;
+    let data = match client
+        .get_cached("/admin/plugins/explorer/queries.json", 30_000)
+        .await
+    {
         Ok(d) => d,
         Err(e) => {
-            ctx.logger.error(&format!("Failed to fetch explorer queries: {e}"));
-            return Ok(content(uri, "text/plain", format!("Error: Failed to fetch queries: {e}")));
+            ctx.logger
+                .error(&format!("Failed to fetch explorer queries: {e}"));
+            return Ok(content(
+                uri,
+                "text/plain",
+                format!("Error: Failed to fetch queries: {e}"),
+            ));
         }
     };
     let mut qs: Vec<Value> = arr(get(&data, "queries")).to_vec();
@@ -355,11 +491,16 @@ async fn explorer_queries(ctx: &Ctx, uri: &str, page: i64) -> Result<Value, Read
             .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
             .map(|d| d.timestamp_millis())
     };
-    qs.sort_by(|a, b| match (truthy_opt(get(a, "last_run_at")), truthy_opt(get(b, "last_run_at"))) {
-        (false, false) => std::cmp::Ordering::Equal,
-        (false, true) => std::cmp::Ordering::Greater,
-        (true, false) => std::cmp::Ordering::Less,
-        _ => ts(b).unwrap_or(0).cmp(&ts(a).unwrap_or(0)),
+    qs.sort_by(|a, b| {
+        match (
+            truthy_opt(get(a, "last_run_at")),
+            truthy_opt(get(b, "last_run_at")),
+        ) {
+            (false, false) => std::cmp::Ordering::Equal,
+            (false, true) => std::cmp::Ordering::Greater,
+            (true, false) => std::cmp::Ordering::Less,
+            _ => ts(b).unwrap_or(0).cmp(&ts(a).unwrap_or(0)),
+        }
     });
     if qs.is_empty() {
         return Ok(content(uri, "text/plain", "-- No queries found".into()));
@@ -378,9 +519,15 @@ async fn explorer_queries(ctx: &Ctx, uri: &str, page: i64) -> Result<Value, Read
             format!("{}: {name}{desc}", js_string(&nul(get(q, "id"))))
         })
         .collect();
-    let mut header = format!("-- Queries ({} total, p{safe}/{total_pages}, by last used)\n", qs.len());
+    let mut header = format!(
+        "-- Queries ({} total, p{safe}/{total_pages}, by last used)\n",
+        qs.len()
+    );
     if safe < total_pages {
-        header.push_str(&format!("-- Next: discourse://explorer/queries/{}\n", safe + 1));
+        header.push_str(&format!(
+            "-- Next: discourse://explorer/queries/{}\n",
+            safe + 1
+        ));
     }
     header.push('\n');
     Ok(content(uri, "text/plain", header + &lines.join("\n")))

@@ -77,11 +77,17 @@ impl Entry {
     }
 }
 
-pub static CATALOG: LazyLock<Vec<Entry>> =
-    LazyLock::new(|| serde_json::from_str(include_str!("../assets/catalog.json")).expect("valid embedded catalog"));
+pub static CATALOG: LazyLock<Vec<Entry>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../assets/catalog.json")).expect("valid embedded catalog")
+});
 
-static BY_NAME: LazyLock<HashMap<String, usize>> =
-    LazyLock::new(|| CATALOG.iter().enumerate().map(|(i, e)| (e.name().to_string(), i)).collect());
+static BY_NAME: LazyLock<HashMap<String, usize>> = LazyLock::new(|| {
+    CATALOG
+        .iter()
+        .enumerate()
+        .map(|(i, e)| (e.name().to_string(), i))
+        .collect()
+});
 
 pub fn entry(name: &str) -> Option<&'static Entry> {
     BY_NAME.get(name).map(|i| &CATALOG[*i])
@@ -106,7 +112,10 @@ pub fn parse_toolsets(values: &[String], source: &str) -> anyhow::Result<Vec<Str
     let mut errors = Vec::new();
     for c in items {
         if !BUILTIN_TOOLSETS.contains(&c.as_str()) {
-            errors.push(format!("Unknown built-in toolset '{c}'. Expected one of: {}, all", BUILTIN_TOOLSETS.join(", ")));
+            errors.push(format!(
+                "Unknown built-in toolset '{c}'. Expected one of: {}, all",
+                BUILTIN_TOOLSETS.join(", ")
+            ));
             continue;
         }
         if !out.contains(&c) {
@@ -124,10 +133,16 @@ pub fn registered(opts: &Options) -> Vec<&'static Entry> {
     CATALOG
         .iter()
         .filter(|e| {
-            let opt_in_only = e.toolsets.iter().all(|t| OPT_IN_TOOLSETS.contains(&t.as_str()));
+            let opt_in_only = e
+                .toolsets
+                .iter()
+                .all(|t| OPT_IN_TOOLSETS.contains(&t.as_str()));
             match &opts.toolsets {
                 None if opt_in_only => return false,
-                Some(sel) if e.availability != Availability::SiteSelection && !e.toolsets.iter().any(|t| sel.contains(t)) => {
+                Some(sel)
+                    if e.availability != Availability::SiteSelection
+                        && !e.toolsets.iter().any(|t| sel.contains(t)) =>
+                {
                     return false;
                 }
                 _ => {}
@@ -143,8 +158,9 @@ pub fn registered(opts: &Options) -> Vec<&'static Entry> {
         .collect()
 }
 
-static VALIDATORS: LazyLock<std::sync::Mutex<HashMap<String, std::sync::Arc<jsonschema::Validator>>>> =
-    LazyLock::new(Default::default);
+static VALIDATORS: LazyLock<
+    std::sync::Mutex<HashMap<String, std::sync::Arc<jsonschema::Validator>>>,
+> = LazyLock::new(Default::default);
 
 fn validator(name: &str, schema: &Value) -> Option<std::sync::Arc<jsonschema::Validator>> {
     let mut cache = VALIDATORS.lock().unwrap();
@@ -155,7 +171,12 @@ fn validator(name: &str, schema: &Value) -> Option<std::sync::Arc<jsonschema::Va
     if let Value::Object(m) = &mut s {
         m.remove("$schema");
     }
-    let v = std::sync::Arc::new(jsonschema::options().with_draft(jsonschema::Draft::Draft7).build(&s).ok()?);
+    let v = std::sync::Arc::new(
+        jsonschema::options()
+            .with_draft(jsonschema::Draft::Draft7)
+            .build(&s)
+            .ok()?,
+    );
     cache.insert(name.to_string(), v.clone());
     Some(v)
 }
@@ -164,16 +185,32 @@ fn validator(name: &str, schema: &Value) -> Option<std::sync::Arc<jsonschema::Va
 /// parse behaviour: strip unknown top-level keys for non-strict objects and
 /// apply top-level defaults.
 pub fn prepare_args(name: &str, schema: &Value, args: Value) -> Result<Map<String, Value>, String> {
-    let args = if args.is_null() { Value::Object(Map::new()) } else { args };
+    let args = if args.is_null() {
+        Value::Object(Map::new())
+    } else {
+        args
+    };
     if let Some(v) = validator(name, schema) {
-        let errors = zod_messages(schema, v.iter_errors(&args).flat_map(|e| zod_issues(schema, schema, 0, &e)).collect());
+        let errors = zod_messages(
+            schema,
+            v.iter_errors(&args)
+                .flat_map(|e| zod_issues(schema, schema, 0, &e))
+                .collect(),
+        );
         if !errors.is_empty() {
-            return Err(format!("Invalid arguments for tool {name}: {}", errors.join("\n")));
+            return Err(format!(
+                "Invalid arguments for tool {name}: {}",
+                errors.join("\n")
+            ));
         }
     }
     let mut m = match args {
         Value::Object(m) => m,
-        _ => return Err(format!("Invalid arguments for tool {name}: expected object")),
+        _ => {
+            return Err(format!(
+                "Invalid arguments for tool {name}: expected object"
+            ));
+        }
     };
     let props = schema.get("properties").and_then(Value::as_object);
     if let Some(props) = props {
@@ -225,7 +262,13 @@ fn subschema<'a>(schema: &'a Value, segs: &[String]) -> Option<&'a Value> {
 
 fn expected_of(s: &Value) -> String {
     if let Some(Value::Array(opts)) = s.get("enum") {
-        return format!("Invalid option: expected one of {}", opts.iter().map(|o| o.to_string()).collect::<Vec<_>>().join("|"));
+        return format!(
+            "Invalid option: expected one of {}",
+            opts.iter()
+                .map(|o| o.to_string())
+                .collect::<Vec<_>>()
+                .join("|")
+        );
     }
     if let Some(c) = s.get("const") {
         return format!("Invalid input: expected {c}");
@@ -238,7 +281,10 @@ fn expected_of(s: &Value) -> String {
         "tuple"
     } else if t == "integer" {
         "number"
-    } else if t == "object" && s.get("properties").is_none() && s.get("additionalProperties").is_some_and(Value::is_object) {
+    } else if t == "object"
+        && s.get("properties").is_none()
+        && s.get("additionalProperties").is_some_and(Value::is_object)
+    {
         "record"
     } else {
         t
@@ -276,7 +322,14 @@ struct Issue {
 /// issue per path, in schema property order.
 fn zod_messages(schema: &Value, mut issues: Vec<Issue>) -> Vec<String> {
     let paths: Vec<Vec<String>> = issues.iter().map(|i| i.segs.clone()).collect();
-    let best = |p: &Vec<String>| issues.iter().filter(|i| &i.segs == p).map(|i| i.tag).max().unwrap_or(0);
+    let best = |p: &Vec<String>| {
+        issues
+            .iter()
+            .filter(|i| &i.segs == p)
+            .map(|i| i.tag)
+            .max()
+            .unwrap_or(0)
+    };
     let keep: Vec<u8> = paths.iter().map(best).collect();
     let mut idx = 0;
     issues.retain(|i| {
@@ -284,8 +337,17 @@ fn zod_messages(schema: &Value, mut issues: Vec<Issue>) -> Vec<String> {
         idx += 1;
         k == 0 || i.tag == k
     });
-    let order: Vec<&String> = schema.get("properties").and_then(Value::as_object).map(|m| m.keys().collect()).unwrap_or_default();
-    let pos = |i: &Issue| i.segs.first().and_then(|f| order.iter().position(|k| *k == f)).unwrap_or(usize::MAX);
+    let order: Vec<&String> = schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .map(|m| m.keys().collect())
+        .unwrap_or_default();
+    let pos = |i: &Issue| {
+        i.segs
+            .first()
+            .and_then(|f| order.iter().position(|k| *k == f))
+            .unwrap_or(usize::MAX)
+    };
     let mut seen: Vec<Vec<String>> = Vec::new();
     let mut keyed: Vec<(usize, usize, usize, Issue)> = issues
         .into_iter()
@@ -320,7 +382,13 @@ fn aborting(e: &jsonschema::ValidationError) -> bool {
 
 /// Expand union failures like zod v4: when exactly one branch failed only on
 /// non-aborting checks, report that branch's issues; otherwise "Invalid input".
-fn zod_issues(root: &Value, lookup: &Value, prefix: usize, e: &jsonschema::ValidationError) -> Vec<Issue> {
+#[allow(clippy::only_used_in_recursion)]
+fn zod_issues(
+    root: &Value,
+    lookup: &Value,
+    prefix: usize,
+    e: &jsonschema::ValidationError,
+) -> Vec<Issue> {
     use jsonschema::error::ValidationErrorKind as K;
     let context = match e.kind() {
         K::AnyOf { context } | K::OneOfNotValid { context } => Some(context),
@@ -329,19 +397,32 @@ fn zod_issues(root: &Value, lookup: &Value, prefix: usize, e: &jsonschema::Valid
     if let Some(context) = context {
         let segs = segs_of(e);
         let union = subschema(lookup, &segs[prefix..]);
-        let variants = union.and_then(|u| u.get("anyOf").or_else(|| u.get("oneOf"))).and_then(Value::as_array);
+        let variants = union
+            .and_then(|u| u.get("anyOf").or_else(|| u.get("oneOf")))
+            .and_then(Value::as_array);
         // zod `.nullable()` is not a union: a non-null value reports the inner schema's issues.
         if let Some(vars) = variants
             && vars.len() == 2
-            && let Some(null_ix) = vars.iter().position(|v| v.get("type") == Some(&Value::String("null".into())) && v.as_object().is_some_and(|m| m.len() == 1))
+            && let Some(null_ix) = vars.iter().position(|v| {
+                v.get("type") == Some(&Value::String("null".into()))
+                    && v.as_object().is_some_and(|m| m.len() == 1)
+            })
         {
             let other = 1 - null_ix;
-            return context[other].iter().flat_map(|ce| zod_issues(root, &vars[other], segs.len(), ce)).collect();
+            return context[other]
+                .iter()
+                .flat_map(|ce| zod_issues(root, &vars[other], segs.len(), ce))
+                .collect();
         }
-        let live: Vec<usize> = (0..context.len()).filter(|i| !context[*i].iter().any(aborting)).collect();
+        let live: Vec<usize> = (0..context.len())
+            .filter(|i| !context[*i].iter().any(aborting))
+            .collect();
         if let (Some(vars), [only]) = (variants, live.as_slice()) {
             if let Some(var) = vars.get(*only) {
-                return context[*only].iter().flat_map(|ce| zod_issues(root, var, segs.len(), ce)).collect();
+                return context[*only]
+                    .iter()
+                    .flat_map(|ce| zod_issues(root, var, segs.len(), ce))
+                    .collect();
             }
         }
     }
@@ -349,7 +430,12 @@ fn zod_issues(root: &Value, lookup: &Value, prefix: usize, e: &jsonschema::Valid
 }
 
 fn segs_of(e: &jsonschema::ValidationError) -> Vec<String> {
-    e.instance_path().to_string().split('/').skip(1).map(|s| s.replace("~1", "/").replace("~0", "~")).collect()
+    e.instance_path()
+        .to_string()
+        .split('/')
+        .skip(1)
+        .map(|s| s.replace("~1", "/").replace("~0", "~"))
+        .collect()
 }
 
 /// Render a JSON-schema validation error the way zod v4 + the MCP SDK do.
@@ -364,14 +450,24 @@ fn zod_issue(schema: &Value, prefix: usize, e: &jsonschema::ValidationError) -> 
         _ => 0,
     };
     let bound = |op: &str, kind: &str, limit: &Value| {
-        let k = if limit.as_f64().is_some_and(|l| l.abs() == 9007199254740991.0) { "int" } else { "number" };
+        let k = if limit
+            .as_f64()
+            .is_some_and(|l| l.abs() == 9007199254740991.0)
+        {
+            "int"
+        } else {
+            "number"
+        };
         format!("{kind}: expected {k} to be {op}{}", num_text(limit))
     };
     let text = match e.kind() {
         K::Required { property } => {
             let prop = property.as_str().unwrap_or_default().to_string();
             segs.push(prop.clone());
-            match sub.and_then(|s| s.get("properties")).and_then(|p| p.get(&prop)) {
+            match sub
+                .and_then(|s| s.get("properties"))
+                .and_then(|p| p.get(&prop))
+            {
                 Some(ps) => expected_of(ps),
                 None => "Invalid input".into(),
             }
@@ -386,26 +482,50 @@ fn zod_issue(schema: &Value, prefix: usize, e: &jsonschema::ValidationError) -> 
             } else if sub.is_some_and(|s| s.get("const").is_some() || s.get("enum").is_some()) {
                 expected_of(sub.unwrap())
             } else if expected == "object"
-                && sub.is_some_and(|s| s.get("properties").is_none() && s.get("additionalProperties").is_some_and(Value::is_object))
+                && sub.is_some_and(|s| {
+                    s.get("properties").is_none()
+                        && s.get("additionalProperties").is_some_and(Value::is_object)
+                })
             {
-                format!("Invalid input: expected record, received {}", type_name(Some(instance.as_ref())))
-            } else if expected == "array" && sub.is_some_and(|s| s.get("items").is_some_and(Value::is_array)) {
-                format!("Invalid input: expected tuple, received {}", type_name(Some(instance.as_ref())))
+                format!(
+                    "Invalid input: expected record, received {}",
+                    type_name(Some(instance.as_ref()))
+                )
+            } else if expected == "array"
+                && sub.is_some_and(|s| s.get("items").is_some_and(Value::is_array))
+            {
+                format!(
+                    "Invalid input: expected tuple, received {}",
+                    type_name(Some(instance.as_ref()))
+                )
             } else if expected == "integer" && instance.is_number() {
                 "Invalid input: expected int, received number".into()
             } else {
-                let exp = if expected == "integer" { "number".to_string() } else { expected };
-                format!("Invalid input: expected {exp}, received {}", type_name(Some(instance.as_ref())))
+                let exp = if expected == "integer" {
+                    "number".to_string()
+                } else {
+                    expected
+                };
+                format!(
+                    "Invalid input: expected {exp}, received {}",
+                    type_name(Some(instance.as_ref()))
+                )
             }
         }
         K::Minimum { limit } => bound(">=", "Too small", limit),
         K::ExclusiveMinimum { limit } => bound(">", "Too small", limit),
         K::Maximum { limit } => bound("<=", "Too big", limit),
         K::ExclusiveMaximum { limit } => bound("<", "Too big", limit),
-        K::MinLength { .. } if segs.len() >= 3 && segs[segs.len() - 3] == "fields" && segs.last().is_some_and(|l| l == "value") => {
+        K::MinLength { .. }
+            if segs.len() >= 3
+                && segs[segs.len() - 3] == "fields"
+                && segs.last().is_some_and(|l| l == "value") =>
+        {
             "Text replacement value cannot be empty; use operation=delete".into()
         }
-        K::MinLength { limit } => format!("Too small: expected string to have >={limit} characters"),
+        K::MinLength { limit } => {
+            format!("Too small: expected string to have >={limit} characters")
+        }
         K::MaxLength { limit } => format!("Too big: expected string to have <={limit} characters"),
         K::MinItems { limit } if segs.last().is_some_and(|l| l == "permissions") && *limit == 1 => {
             "permissions must contain at least one complete group policy".into()
@@ -416,14 +536,28 @@ fn zod_issue(schema: &Value, prefix: usize, e: &jsonschema::ValidationError) -> 
         K::MaxProperties { limit } => format!("Too big: expected object to have <={limit} keys"),
         K::Enum { options } => match options.as_ref() {
             Value::Array(o) => {
-                format!("Invalid option: expected one of {}", o.iter().map(|x| x.to_string()).collect::<Vec<_>>().join("|"))
+                format!(
+                    "Invalid option: expected one of {}",
+                    o.iter()
+                        .map(|x| x.to_string())
+                        .collect::<Vec<_>>()
+                        .join("|")
+                )
             }
             _ => "Invalid option".into(),
         },
         K::Constant { expected_value } => format!("Invalid input: expected {expected_value}"),
         K::AdditionalProperties { unexpected } => {
-            let keys = unexpected.iter().map(|k| format!("\"{k}\"")).collect::<Vec<_>>().join(", ");
-            if unexpected.len() == 1 { format!("Unrecognized key: {keys}") } else { format!("Unrecognized keys: {keys}") }
+            let keys = unexpected
+                .iter()
+                .map(|k| format!("\"{k}\""))
+                .collect::<Vec<_>>()
+                .join(", ");
+            if unexpected.len() == 1 {
+                format!("Unrecognized key: {keys}")
+            } else {
+                format!("Unrecognized keys: {keys}")
+            }
         }
         K::Format { format } => match format.as_str() {
             "email" => "Invalid email address".into(),
@@ -433,26 +567,69 @@ fn zod_issue(schema: &Value, prefix: usize, e: &jsonschema::ValidationError) -> 
             f => format!("Invalid {f}"),
         },
         // zod string formats carry their own pattern; report them as the format.
-        K::Pattern { .. } if sub.and_then(|s| s.get("format")).and_then(Value::as_str) == Some("uuid") => "Invalid UUID".into(),
-        K::Pattern { .. } if sub.and_then(|s| s.get("format")).and_then(Value::as_str) == Some("email") => "Invalid email address".into(),
+        K::Pattern { .. }
+            if sub.and_then(|s| s.get("format")).and_then(Value::as_str) == Some("uuid") =>
+        {
+            "Invalid UUID".into()
+        }
+        K::Pattern { .. }
+            if sub.and_then(|s| s.get("format")).and_then(Value::as_str) == Some("email") =>
+        {
+            "Invalid email address".into()
+        }
         K::Pattern { pattern } => match pattern.as_str() {
             r"^\d{4}-\d{2}-\d{2}$" => "Expected YYYY-MM-DD".into(),
             r"^\d+$" => "ID must be numeric".into(),
-            r"^[a-zA-Z0-9_-]+$" => "tool_name may contain letters, numbers, underscore, and hyphen".into(),
+            r"^[a-zA-Z0-9_-]+$" => {
+                "tool_name may contain letters, numbers, underscore, and hyphen".into()
+            }
             r"^-?[1-9]\d*$" => "Agent ID must be a nonzero integer".into(),
             p if p.starts_with(r"^(?:[A-Za-z0-9_'+\-]+\.)*") => "Invalid email address".into(),
             _ => format!("Invalid string: must match pattern /{pattern}/"),
         },
         _ => "Invalid input".into(),
     };
-    let text = if segs.is_empty() { text } else { format!("{text} at {}", dot_path(&segs)) };
+    let text = if segs.is_empty() {
+        text
+    } else {
+        format!("{text} at {}", dot_path(&segs))
+    };
     // zod string formats (url/email/...) are the base type, so they report first.
     let kw = if e.kind().keyword() == "format" {
         0
     } else {
-        sub.and_then(Value::as_object).and_then(|o| o.keys().position(|k| k == e.kind().keyword())).map_or(usize::MAX, |p| p + 1)
+        sub.and_then(Value::as_object)
+            .and_then(|o| o.keys().position(|k| k == e.kind().keyword()))
+            .map_or(usize::MAX, |p| p + 1)
     };
-    Issue { segs, tag, text, kw }
+    Issue {
+        segs,
+        tag,
+        text,
+        kw,
+    }
+}
+
+/// Registration notices emitted by registry.ts.
+pub fn log_registration(ctx: &crate::ctx::Ctx) {
+    let names: Vec<&str> = registered(&ctx.opts).iter().map(|e| e.name()).collect();
+    if let Some(sel) = &ctx.opts.toolsets {
+        for toolset in sel {
+            let contributed = CATALOG
+                .iter()
+                .any(|e| e.toolsets.contains(toolset) && names.contains(&e.name()));
+            if !contributed {
+                ctx.logger.info(&format!(
+                    "Toolset '{toolset}' registered no tools under the current write/tether configuration."
+                ));
+            }
+        }
+        if ctx.opts.tools_mode != crate::ctx::ToolsMode::DiscourseApiOnly {
+            ctx.logger.info(
+                "Built-in toolsets do not filter remote tools; use --tools_mode discourse_api_only for a closed built-in tool list.",
+            );
+        }
+    }
 }
 
 #[cfg(test)]
@@ -469,26 +646,64 @@ mod tests {
     fn default_catalog_counts_match_original() {
         let ro = registered(&Options::default());
         assert_eq!(ro.len(), 16);
-        let rw = registered(&Options { allow_writes: true, ..Default::default() });
+        let rw = registered(&Options {
+            allow_writes: true,
+            ..Default::default()
+        });
         assert_eq!(rw.len(), 32);
         let all: Vec<String> = BUILTIN_TOOLSETS.iter().map(|s| s.to_string()).collect();
-        assert_eq!(registered(&Options { allow_writes: true, toolsets: Some(all.clone()), ..Default::default() }).len(), 143);
-        assert_eq!(registered(&Options { toolsets: Some(all), ..Default::default() }).len(), 68);
+        assert_eq!(
+            registered(&Options {
+                allow_writes: true,
+                toolsets: Some(all.clone()),
+                ..Default::default()
+            })
+            .len(),
+            143
+        );
+        assert_eq!(
+            registered(&Options {
+                toolsets: Some(all),
+                ..Default::default()
+            })
+            .len(),
+            68
+        );
     }
 
     #[test]
     fn toolset_subset_keeps_select_site() {
-        let o = Options { toolsets: Some(vec!["data_explorer".into()]), ..Default::default() };
+        let o = Options {
+            toolsets: Some(vec!["data_explorer".into()]),
+            ..Default::default()
+        };
         let names: Vec<&str> = registered(&o).iter().map(|e| e.name()).collect();
-        assert_eq!(names, vec!["discourse_select_site", "discourse_get_query", "discourse_run_query"]);
-        let o = Options { toolsets: Some(vec!["data_explorer".into()]), hide_select_site: true, ..Default::default() };
+        assert_eq!(
+            names,
+            vec![
+                "discourse_select_site",
+                "discourse_get_query",
+                "discourse_run_query"
+            ]
+        );
+        let o = Options {
+            toolsets: Some(vec!["data_explorer".into()]),
+            hide_select_site: true,
+            ..Default::default()
+        };
         assert_eq!(registered(&o).len(), 2);
     }
 
     #[test]
     fn parse_toolsets_rules() {
-        assert_eq!(parse_toolsets(&["search, topics,search".into()], "x").unwrap(), vec!["search", "topics"]);
-        assert_eq!(parse_toolsets(&["all,search".into()], "x").unwrap().len(), BUILTIN_TOOLSETS.len());
+        assert_eq!(
+            parse_toolsets(&["search, topics,search".into()], "x").unwrap(),
+            vec!["search", "topics"]
+        );
+        assert_eq!(
+            parse_toolsets(&["all,search".into()], "x").unwrap().len(),
+            BUILTIN_TOOLSETS.len()
+        );
         assert!(parse_toolsets(&["nope".into()], "x").is_err());
         assert!(parse_toolsets(&[" , ".into()], "x").is_err());
     }
@@ -496,38 +711,34 @@ mod tests {
     #[test]
     fn prepare_args_validates_strips_and_defaults() {
         let e = entry("discourse_filter_topics").unwrap();
-        let m = prepare_args(e.name(), e.input_schema(), serde_json::json!({"filter": "x"})).unwrap();
+        let m = prepare_args(
+            e.name(),
+            e.input_schema(),
+            serde_json::json!({"filter": "x"}),
+        )
+        .unwrap();
         assert_eq!(m["view"], "filtered");
         assert!(prepare_args(e.name(), e.input_schema(), serde_json::json!({"bogus": 1})).is_err());
         let s = entry("discourse_search").unwrap();
-        let m = prepare_args(s.name(), s.input_schema(), serde_json::json!({"query": "q", "extra": 1})).unwrap();
+        let m = prepare_args(
+            s.name(),
+            s.input_schema(),
+            serde_json::json!({"query": "q", "extra": 1}),
+        )
+        .unwrap();
         assert!(!m.contains_key("extra"));
-        assert!(prepare_args(s.name(), s.input_schema(), serde_json::json!({"query": ""})).is_err());
+        assert!(
+            prepare_args(s.name(), s.input_schema(), serde_json::json!({"query": ""})).is_err()
+        );
     }
 
     #[test]
     fn every_schema_compiles() {
         for e in CATALOG.iter() {
-            assert!(validator(e.name(), e.input_schema()).is_some(), "{}", e.name());
-        }
-    }
-}
-
-/// Registration notices emitted by registry.ts.
-pub fn log_registration(ctx: &crate::ctx::Ctx) {
-    let names: Vec<&str> = registered(&ctx.opts).iter().map(|e| e.name()).collect();
-    if let Some(sel) = &ctx.opts.toolsets {
-        for toolset in sel {
-            let contributed = CATALOG.iter().any(|e| e.toolsets.contains(toolset) && names.contains(&e.name()));
-            if !contributed {
-                ctx.logger.info(&format!(
-                    "Toolset '{toolset}' registered no tools under the current write/tether configuration."
-                ));
-            }
-        }
-        if ctx.opts.tools_mode != crate::ctx::ToolsMode::DiscourseApiOnly {
-            ctx.logger.info(
-                "Built-in toolsets do not filter remote tools; use --tools_mode discourse_api_only for a closed built-in tool list.",
+            assert!(
+                validator(e.name(), e.input_schema()).is_some(),
+                "{}",
+                e.name()
             );
         }
     }

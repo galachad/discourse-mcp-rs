@@ -12,7 +12,12 @@ type R = anyhow::Result<Out>;
 
 async fn fetch_report_catalog(ctx: &Ctx) -> anyhow::Result<Value> {
     let (base, client) = ctx.site.ensure_selected()?;
-    with_rate_limit(&format!("discourse-api:{base}"), 200, client.get_cached("/admin/reports.json", 60_000)).await
+    with_rate_limit(
+        &format!("discourse-api:{base}"),
+        200,
+        client.get_cached("/admin/reports.json", 60_000),
+    )
+    .await
 }
 
 fn project_report_catalog(data: &Value) -> Vec<Value> {
@@ -40,7 +45,9 @@ pub async fn list_reports(ctx: &Ctx, _a: &Args) -> R {
         Ok(data) => {
             let reports = project_report_catalog(&data);
             let total = reports.len();
-            Ok(json_response(json!({ "reports": reports, "meta": { "total": total, "cached_seconds": 60 } })))
+            Ok(json_response(
+                json!({ "reports": reports, "meta": { "total": total, "cached_seconds": 60 } }),
+            ))
         }
         Err(e) => Ok(upstream_error("Failed to list reports", &e)),
     }
@@ -107,8 +114,16 @@ pub async fn get_report(ctx: &Ctx, a: &Args) -> R {
 fn spread_any(v: &Value) -> Map<String, Value> {
     match v {
         Value::Object(m) => m.clone(),
-        Value::Array(items) => items.iter().enumerate().map(|(i, x)| (i.to_string(), x.clone())).collect(),
-        Value::String(s) => s.chars().enumerate().map(|(i, c)| (i.to_string(), Value::String(c.to_string()))).collect(),
+        Value::Array(items) => items
+            .iter()
+            .enumerate()
+            .map(|(i, x)| (i.to_string(), x.clone()))
+            .collect(),
+        Value::String(s) => s
+            .chars()
+            .enumerate()
+            .map(|(i, c)| (i.to_string(), Value::String(c.to_string())))
+            .collect(),
         _ => Map::new(),
     }
 }
@@ -124,7 +139,12 @@ pub async fn get_support_dashboard(ctx: &Ctx, a: &Args) -> R {
             ("end_date", a.get("end_date").cloned()),
             ("category_ids", a.get("category_ids").cloned()),
         ]);
-        let data = paced_get(&base, &client, &format!("/admin/plugins/solved/dashboard-support.json{qs}")).await?;
+        let data = paced_get(
+            &base,
+            &client,
+            &format!("/admin/plugins/solved/dashboard-support.json{qs}"),
+        )
+        .await?;
         let mut m = spread_any(&data);
         m.insert(
             "semantics".into(),
@@ -138,20 +158,33 @@ pub async fn get_support_dashboard(ctx: &Ctx, a: &Args) -> R {
         Ok(json_response(Value::Object(m)))
     }
     .await;
-    Ok(res.unwrap_or_else(|e| plugin_error("Failed to get support dashboard", "discourse-solved", &e)))
+    Ok(res.unwrap_or_else(|e| {
+        plugin_error("Failed to get support dashboard", "discourse-solved", &e)
+    }))
 }
 
 pub async fn ai_get_topic_summary(ctx: &Ctx, a: &Args) -> R {
     let topic_id = a.get("topic_id").cloned().unwrap_or(Value::Null);
     let res: anyhow::Result<Out> = async {
         let (base, client) = ctx.site.ensure_selected()?;
-        let path = format!("/discourse-ai/summarization/t/{}.json", js_string(&topic_id));
-        let data = with_rate_limit(&format!("discourse-api:{base}"), 200, client.get_cached(&path, 60_000)).await?;
+        let path = format!(
+            "/discourse-ai/summarization/t/{}.json",
+            js_string(&topic_id)
+        );
+        let data = with_rate_limit(
+            &format!("discourse-api:{base}"),
+            200,
+            client.get_cached(&path, 60_000),
+        )
+        .await?;
         let summary = coal_or(&[get(&data, "ai_topic_summary"), Some(&data)], json!({}));
         let f = |k: &str| coal_or(&[get(&summary, k)], Value::Null);
         Ok(json_response(obj(vec![
             ("topic_id", topic_id.clone()),
-            ("summarized_text", bounded(get(&summary, "summarized_text"), ctx.max_read())),
+            (
+                "summarized_text",
+                bounded(get(&summary, "summarized_text"), ctx.max_read()),
+            ),
             ("algorithm", f("algorithm")),
             ("outdated", f("outdated")),
             ("new_posts_since_summary", f("new_posts_since_summary")),
@@ -162,7 +195,14 @@ pub async fn ai_get_topic_summary(ctx: &Ctx, a: &Args) -> R {
     }
     .await;
     Ok(res.unwrap_or_else(|e| {
-        plugin_error(&format!("Failed to get AI summary for topic {}", js_string(&topic_id)), "discourse-ai", &e)
+        plugin_error(
+            &format!(
+                "Failed to get AI summary for topic {}",
+                js_string(&topic_id)
+            ),
+            "discourse-ai",
+            &e,
+        )
     }))
 }
 
@@ -213,7 +253,12 @@ pub async fn ai_list_sentiment_posts(ctx: &Ctx, a: &Args) -> R {
             ("limit", Some(limit.clone())),
             ("offset", Some(offset.clone())),
         ]);
-        let data = paced_get(&base, &client, &format!("/discourse-ai/sentiment/posts{qs}")).await?;
+        let data = paced_get(
+            &base,
+            &client,
+            &format!("/discourse-ai/sentiment/posts{qs}"),
+        )
+        .await?;
         let posts: Vec<Value> = arr(get(&data, "posts"))
             .iter()
             .map(|p| {

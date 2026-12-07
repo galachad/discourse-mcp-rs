@@ -32,7 +32,16 @@ fn js_pretty(v: &Value) -> String {
 }
 
 fn zod_out(z: &ZodErr) -> Out {
-    validation_issues(z.0.iter().map(|(p, i)| (p.join("."), i["message"].as_str().unwrap_or_default().to_string())).collect())
+    validation_issues(
+        z.0.iter()
+            .map(|(p, i)| {
+                (
+                    p.join("."),
+                    i["message"].as_str().unwrap_or_default().to_string(),
+                )
+            })
+            .collect(),
+    )
 }
 
 fn type_of(v: Option<&Value>) -> &'static str {
@@ -48,14 +57,21 @@ fn type_of(v: Option<&Value>) -> &'static str {
 }
 
 fn path_val(path: &[String]) -> Value {
-    Value::Array(path.iter().map(|s| s.parse::<u64>().map(|n| json!(n)).unwrap_or(json!(s))).collect())
+    Value::Array(
+        path.iter()
+            .map(|s| s.parse::<u64>().map(|n| json!(n)).unwrap_or(json!(s)))
+            .collect(),
+    )
 }
 
 fn invalid_type(expected: &str, got: Option<&Value>, path: Vec<String>) -> (Vec<String>, Value) {
     let msg = if expected == "int" {
         "Invalid input: expected int, received number".to_string()
     } else {
-        format!("Invalid input: expected {expected}, received {}", type_of(got))
+        format!(
+            "Invalid input: expected {expected}, received {}",
+            type_of(got)
+        )
     };
     let issue = json!({ "expected": if expected == "int" { "int" } else { expected }, "code": "invalid_type", "path": path_val(&path), "message": msg });
     (path, issue)
@@ -64,7 +80,10 @@ fn invalid_type(expected: &str, got: Option<&Value>, path: Vec<String>) -> (Vec<
 fn too_small(origin: &str, min: i64, inclusive: bool, path: Vec<String>) -> (Vec<String>, Value) {
     let msg = match origin {
         "string" => format!("Too small: expected string to have >={min} characters"),
-        _ => format!("Too small: expected number to be {}{min}", if inclusive { ">=" } else { ">" }),
+        _ => format!(
+            "Too small: expected number to be {}{min}",
+            if inclusive { ">=" } else { ">" }
+        ),
     };
     let issue = json!({ "origin": origin, "code": "too_small", "minimum": min, "inclusive": inclusive, "path": path_val(&path), "message": msg });
     (path, issue)
@@ -116,7 +135,10 @@ fn normalize_permissions(raw: Option<&Value>) -> anyhow::Result<Vec<(i64, &'stat
         if !re.is_match(k) || (p != Some(1.0) && p != Some(3.0)) {
             anyhow::bail!("Malformed tag-group permissions: expected group IDs with values 1 or 3");
         }
-        out.push((k.parse::<i64>().unwrap_or(i64::MAX), if p == Some(1.0) { "full" } else { "readonly" }));
+        out.push((
+            k.parse::<i64>().unwrap_or(i64::MAX),
+            if p == Some(1.0) { "full" } else { "readonly" },
+        ));
     }
     out.sort_by_key(|p| p.0);
     if out.is_empty() {
@@ -127,14 +149,32 @@ fn normalize_permissions(raw: Option<&Value>) -> anyhow::Result<Vec<(i64, &'stat
 }
 
 fn perms_value(p: &[(i64, &str)]) -> Value {
-    Value::Array(p.iter().map(|(g, a)| json!({ "group_id": g, "access": a })).collect())
+    Value::Array(
+        p.iter()
+            .map(|(g, a)| json!({ "group_id": g, "access": a }))
+            .collect(),
+    )
 }
 
 fn perms_of(v: &Value) -> Vec<(i64, String)> {
-    arr(Some(v)).iter().map(|p| (p["group_id"].as_i64().unwrap_or(0), p["access"].as_str().unwrap_or_default().to_string())).collect()
+    arr(Some(v))
+        .iter()
+        .map(|p| {
+            (
+                p["group_id"].as_i64().unwrap_or(0),
+                p["access"].as_str().unwrap_or_default().to_string(),
+            )
+        })
+        .collect()
 }
 
-fn state_hash(name: Option<&Value>, tags: &Value, parent: &Value, one_per_topic: Option<&Value>, perms: &[(i64, String)]) -> anyhow::Result<String> {
+fn state_hash(
+    name: Option<&Value>,
+    tags: &Value,
+    parent: &Value,
+    one_per_topic: Option<&Value>,
+    perms: &[(i64, String)],
+) -> anyhow::Result<String> {
     let tag_ids: Vec<Value> = match tags {
         Value::Array(t) => t.iter().map(|x| x["id"].clone()).collect(),
         Value::Null => anyhow::bail!("Cannot read properties of null (reading 'map')"),
@@ -147,22 +187,41 @@ fn state_hash(name: Option<&Value>, tags: &Value, parent: &Value, one_per_topic:
         m.insert("name".into(), n.clone());
     }
     m.insert("tag_ids".into(), Value::Array(tag_ids));
-    m.insert("parent_tag_id".into(), if parent.is_null() { Value::Null } else { coal_or(&[get(parent, "id")], Value::Null) });
+    m.insert(
+        "parent_tag_id".into(),
+        if parent.is_null() {
+            Value::Null
+        } else {
+            coal_or(&[get(parent, "id")], Value::Null)
+        },
+    );
     if let Some(o) = one_per_topic {
         m.insert("one_per_topic".into(), o.clone());
     }
     m.insert(
         "permissions".into(),
-        Value::Array(sorted.iter().map(|(g, a)| json!([g, if a == "full" { 1 } else { 3 }])).collect()),
+        Value::Array(
+            sorted
+                .iter()
+                .map(|(g, a)| json!([g, if a == "full" { 1 } else { 3 }]))
+                .collect(),
+        ),
     );
-    Ok(Sha256::digest(json_text(&Value::Object(m)).as_bytes()).iter().map(|b| format!("{b:02x}")).collect())
+    Ok(Sha256::digest(json_text(&Value::Object(m)).as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
 }
 
 /// normalizeTagGroup().
 fn normalize_tag_group(raw: Option<&Value>) -> anyhow::Result<Value> {
     let src = raw.cloned().unwrap_or(Value::Null);
     let tags = match get(&src, "tags") {
-        Some(Value::Array(t)) => Value::Array(t.iter().map(normalize_tag).collect::<anyhow::Result<Vec<_>>>()?),
+        Some(Value::Array(t)) => Value::Array(
+            t.iter()
+                .map(normalize_tag)
+                .collect::<anyhow::Result<Vec<_>>>()?,
+        ),
         other => other.cloned().unwrap_or(Value::Null),
     };
     let tags_missing = get(&src, "tags").is_none();
@@ -171,13 +230,23 @@ fn normalize_tag_group(raw: Option<&Value>) -> anyhow::Result<Value> {
         Some(v) => v.clone(),
         None => Value::Null,
     };
-    let parent = if parent_src.is_null() { Value::Null } else { normalize_tag(&parent_src)? };
+    let parent = if parent_src.is_null() {
+        Value::Null
+    } else {
+        normalize_tag(&parent_src)?
+    };
     let perms = normalize_permissions(get(&src, "permissions"))?;
     let perms_s: Vec<(i64, String)> = perms.iter().map(|(g, a)| (*g, a.to_string())).collect();
     if tags_missing {
         anyhow::bail!("Cannot read properties of undefined (reading 'map')");
     }
-    let hash = state_hash(get(&src, "name"), &tags, &parent, get(&src, "one_per_topic"), &perms_s)?;
+    let hash = state_hash(
+        get(&src, "name"),
+        &tags,
+        &parent,
+        get(&src, "one_per_topic"),
+        &perms_s,
+    )?;
     let mut issues = Vec::new();
     check_pos_int(get(&src, "id"), "id", &mut issues);
     check_nonempty_str(get(&src, "name"), "name", &mut issues);
@@ -185,7 +254,11 @@ fn normalize_tag_group(raw: Option<&Value>) -> anyhow::Result<Value> {
         issues.push(invalid_type("array", Some(&tags), vec!["tags".into()]));
     }
     if !get(&src, "one_per_topic").is_some_and(Value::is_boolean) {
-        issues.push(invalid_type("boolean", get(&src, "one_per_topic"), vec!["one_per_topic".into()]));
+        issues.push(invalid_type(
+            "boolean",
+            get(&src, "one_per_topic"),
+            vec!["one_per_topic".into()],
+        ));
     }
     if !issues.is_empty() {
         return Err(ZodErr(issues).into());
@@ -203,7 +276,9 @@ async fn get_tag_group(client: &HttpClient, id: i64) -> anyhow::Result<Value> {
 
 /// Approximates `String.prototype.localeCompare` ordering.
 fn locale_cmp(a: &str, b: &str) -> std::cmp::Ordering {
-    a.to_lowercase().cmp(&b.to_lowercase()).then_with(|| b.cmp(a))
+    a.to_lowercase()
+        .cmp(&b.to_lowercase())
+        .then_with(|| b.cmp(a))
 }
 
 async fn list_tag_groups_raw(client: &HttpClient) -> anyhow::Result<Vec<Value>> {
@@ -211,8 +286,16 @@ async fn list_tag_groups_raw(client: &HttpClient) -> anyhow::Result<Vec<Value>> 
     let Some(rows) = get(&body, "tag_groups").and_then(Value::as_array) else {
         anyhow::bail!("Malformed tag-group list response");
     };
-    let mut out = rows.iter().map(|r| normalize_tag_group(Some(r))).collect::<anyhow::Result<Vec<_>>>()?;
-    out.sort_by(|l, r| locale_cmp(l["name"].as_str().unwrap_or_default(), r["name"].as_str().unwrap_or_default()));
+    let mut out = rows
+        .iter()
+        .map(|r| normalize_tag_group(Some(r)))
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    out.sort_by(|l, r| {
+        locale_cmp(
+            l["name"].as_str().unwrap_or_default(),
+            r["name"].as_str().unwrap_or_default(),
+        )
+    });
     Ok(out)
 }
 
@@ -225,15 +308,21 @@ where
 
 fn outcome_unknown(action: &str, id: i64, message: &str) -> Out {
     json_error(
-        format!("{action}: mutation may have been dispatched but authoritative post-state could not be proven; do not retry blindly"),
-        Some(json!({ "code": "outcome_unknown", "id": id, "detail": utf16_slice(message, 300), "retryable": false })),
+        format!(
+            "{action}: mutation may have been dispatched but authoritative post-state could not be proven; do not retry blindly"
+        ),
+        Some(
+            json!({ "code": "outcome_unknown", "id": id, "detail": utf16_slice(message, 300), "retryable": false }),
+        ),
     )
 }
 
 fn conflict(id: i64, current: &Value) -> Out {
     json_error(
         "Tag group changed since the supplied expected_state_hash; fetch fresh state and review before retrying",
-        Some(json!({ "code": "state_conflict", "id": id, "current_state_hash": current["state_hash"], "retryable": false })),
+        Some(
+            json!({ "code": "state_conflict", "id": id, "current_state_hash": current["state_hash"], "retryable": false }),
+        ),
     )
 }
 
@@ -259,15 +348,24 @@ fn tag_group_error(action: &str, e: &anyhow::Error) -> Out {
         if h.status == 403 {
             d.insert(
                 "possible_causes".into(),
-                json!(["tagging is disabled for writes", "credential lacks staff or scoped API-key authority"]),
+                json!([
+                    "tagging is disabled for writes",
+                    "credential lacks staff or scoped API-key authority"
+                ]),
             );
             if action.to_lowercase().contains("delete") {
-                d.insert("scoped_api_key_limitation".into(), json!("The Discourse scoped tag_groups action map may not permit delete"));
+                d.insert(
+                    "scoped_api_key_limitation".into(),
+                    json!("The Discourse scoped tag_groups action map may not permit delete"),
+                );
             }
         }
         return json_error(format!("{action}: {}", h.message), Some(Value::Object(d)));
     }
-    json_error(format!("{action}: {}", msg(e)), Some(json!({ "code": "request_failed" })))
+    json_error(
+        format!("{action}: {}", msg(e)),
+        Some(json!({ "code": "request_failed" })),
+    )
 }
 
 fn tag_write(ctx: &Ctx) -> Option<Out> {
@@ -328,12 +426,17 @@ pub async fn list_tag_groups(ctx: &Ctx, _a: &Args) -> R {
     }
     let res: anyhow::Result<Out> = async {
         let (_, client) = ctx.site.ensure_selected()?;
-        Ok(structured_response(json!({ "tag_groups": list_tag_groups_raw(&client).await? })))
+        Ok(structured_response(
+            json!({ "tag_groups": list_tag_groups_raw(&client).await? }),
+        ))
     }
     .await;
     Ok(res.unwrap_or_else(|e| {
         if e.downcast_ref::<ZodErr>().is_some() {
-            json_error("Failed to list tag groups: malformed upstream response", Some(json!({ "code": "malformed_upstream_response" })))
+            json_error(
+                "Failed to list tag groups: malformed upstream response",
+                Some(json!({ "code": "malformed_upstream_response" })),
+            )
         } else {
             tag_group_error("Failed to list tag groups", &e)
         }
@@ -346,7 +449,9 @@ pub async fn get_tag_group_tool(ctx: &Ctx, a: &Args) -> R {
     }
     let res: anyhow::Result<Out> = async {
         let (_, client) = ctx.site.ensure_selected()?;
-        Ok(structured_response(json!({ "tag_group": get_tag_group(&client, a.i64("id").unwrap_or(0)).await? })))
+        Ok(structured_response(
+            json!({ "tag_group": get_tag_group(&client, a.i64("id").unwrap_or(0)).await? }),
+        ))
     }
     .await;
     Ok(res.unwrap_or_else(|e| tag_group_error("Failed to get tag group", &e)))
@@ -373,7 +478,10 @@ fn tag_rows(body: &Value) -> Vec<(i64, String)> {
     }
     rows.iter()
         .filter_map(|r| {
-            let id = get(r, "id").filter(|v| is_integer(Some(v))).and_then(Value::as_f64).filter(|i| *i > 0.0)? as i64;
+            let id = get(r, "id")
+                .filter(|v| is_integer(Some(v)))
+                .and_then(Value::as_f64)
+                .filter(|i| *i > 0.0)? as i64;
             let name = coal(&[get(r, "name"), get(r, "text")])?;
             let name = name.as_str().filter(|n| !n.is_empty())?.to_string();
             Some((id, name))
@@ -381,7 +489,12 @@ fn tag_rows(body: &Value) -> Vec<(i64, String)> {
         .collect()
 }
 
-async fn resolve_selectors(client: &HttpClient, selectors: &[Value], allow_create: bool, known: Vec<(i64, String)>) -> anyhow::Result<Vec<Resolved>> {
+async fn resolve_selectors(
+    client: &HttpClient,
+    selectors: &[Value],
+    allow_create: bool,
+    known: Vec<(i64, String)>,
+) -> anyhow::Result<Vec<Resolved>> {
     let mut inventory = tag_rows(&client.get("/tags.json").await?);
     inventory.extend(known);
     let mut by_id: HashMap<i64, (i64, String)> = HashMap::new();
@@ -403,15 +516,21 @@ async fn resolve_selectors(client: &HttpClient, selectors: &[Value], allow_creat
                 None => {
                     lookups += 1;
                     if lookups > 40 {
-                        anyhow::bail!("Too many tag IDs require individual authoritative validation");
+                        anyhow::bail!(
+                            "Too many tag IDs require individual authoritative validation"
+                        );
                     }
                     let body = match client.get(&format!("/tag/{id}/info.json")).await {
                         Ok(b) => b,
-                        Err(e) if http_error(&e).is_some_and(|h| h.status == 404) => anyhow::bail!("Unknown or invisible tag ID {id}"),
+                        Err(e) if http_error(&e).is_some_and(|h| h.status == 404) => {
+                            anyhow::bail!("Unknown or invisible tag ID {id}")
+                        }
                         Err(e) => return Err(e),
                     };
                     let d = get(&body, "tag_info").cloned().unwrap_or(Value::Null);
-                    let name = get(&d, "name").and_then(Value::as_str).filter(|n| !n.is_empty());
+                    let name = get(&d, "name")
+                        .and_then(Value::as_str)
+                        .filter(|n| !n.is_empty());
                     if get(&d, "id").and_then(Value::as_f64) != Some(id as f64) || name.is_none() {
                         anyhow::bail!("Unknown or invisible tag ID {id}");
                     }
@@ -421,17 +540,37 @@ async fn resolve_selectors(client: &HttpClient, selectors: &[Value], allow_creat
                     t
                 }
             };
-            (Resolved { payload: json!({ "id": tag.0 }), identity: format!("id:{}", tag.0) }, false)
+            (
+                Resolved {
+                    payload: json!({ "id": tag.0 }),
+                    identity: format!("id:{}", tag.0),
+                },
+                false,
+            )
         } else {
             let name = get(sel, "name").and_then(Value::as_str).unwrap_or_default();
             match by_name.get(&folded(name)) {
-                Some(t) => (Resolved { payload: json!({ "id": t.0 }), identity: format!("id:{}", t.0) }, false),
-                None => (Resolved { payload: json!({ "name": name }), identity: format!("name:{}", folded(name)) }, true),
+                Some(t) => (
+                    Resolved {
+                        payload: json!({ "id": t.0 }),
+                        identity: format!("id:{}", t.0),
+                    },
+                    false,
+                ),
+                None => (
+                    Resolved {
+                        payload: json!({ "name": name }),
+                        identity: format!("name:{}", folded(name)),
+                    },
+                    true,
+                ),
             }
         };
         if creates && !allow_create {
             let name = get(sel, "name").and_then(Value::as_str).unwrap_or_default();
-            anyhow::bail!("allow_tag_creation must be true before creating persistent tag '{name}'");
+            anyhow::bail!(
+                "allow_tag_creation must be true before creating persistent tag '{name}'"
+            );
         }
         if !identities.insert(resolved.identity.clone()) {
             anyhow::bail!("Tag selectors must resolve to unique tags");
@@ -441,25 +580,51 @@ async fn resolve_selectors(client: &HttpClient, selectors: &[Value], allow_creat
     Ok(out)
 }
 
-async fn validate_permission_groups(client: &std::sync::Arc<HttpClient>, perms: &[(i64, String)]) -> anyhow::Result<()> {
+async fn validate_permission_groups(
+    client: &std::sync::Arc<HttpClient>,
+    perms: &[(i64, String)],
+) -> anyhow::Result<()> {
     let ids: Vec<i64> = perms.iter().map(|p| p.0).filter(|i| *i != 0).collect();
     if ids.is_empty() {
         return Ok(());
     }
     let dir = fetch_all_groups(client, &TraversalOptions::default()).await?;
     if dir.meta.get("complete") != Some(&json!(true)) {
-        let reason = dir.meta.get("truncated_reason").and_then(Value::as_str).unwrap_or("unknown");
-        anyhow::bail!("Cannot safely validate permission group IDs: directory is incomplete ({reason})");
+        let reason = dir
+            .meta
+            .get("truncated_reason")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown");
+        anyhow::bail!(
+            "Cannot safely validate permission group IDs: directory is incomplete ({reason})"
+        );
     }
-    let known: HashSet<i64> = dir.groups.iter().filter_map(|g| get(g, "id").and_then(Value::as_i64)).collect();
-    let unknown: Vec<String> = ids.iter().filter(|i| !known.contains(i)).map(|i| i.to_string()).collect();
+    let known: HashSet<i64> = dir
+        .groups
+        .iter()
+        .filter_map(|g| get(g, "id").and_then(Value::as_i64))
+        .collect();
+    let unknown: Vec<String> = ids
+        .iter()
+        .filter(|i| !known.contains(i))
+        .map(|i| i.to_string())
+        .collect();
     if !unknown.is_empty() {
-        anyhow::bail!("Unknown or invisible permission group IDs: {}", unknown.join(", "));
+        anyhow::bail!(
+            "Unknown or invisible permission group IDs: {}",
+            unknown.join(", ")
+        );
     }
     Ok(())
 }
 
-fn complete_body(name: &Value, tags: &[Resolved], parent: Option<&Resolved>, one_per_topic: &Value, perms: &[(i64, String)]) -> Value {
+fn complete_body(
+    name: &Value,
+    tags: &[Resolved],
+    parent: Option<&Resolved>,
+    one_per_topic: &Value,
+    perms: &[(i64, String)],
+) -> Value {
     let mut wire = Map::new();
     for (g, acc) in perms {
         wire.insert(g.to_string(), json!(if acc == "full" { 1 } else { 3 }));
@@ -484,10 +649,20 @@ fn same_permissions(l: &[(i64, String)], r: &[(i64, String)]) -> bool {
 }
 
 fn group_tags(g: &Value) -> Vec<(i64, String)> {
-    let mut v: Vec<(i64, String)> =
-        arr(get(g, "tags")).iter().map(|t| (t["id"].as_i64().unwrap_or(0), t["name"].as_str().unwrap_or_default().to_string())).collect();
+    let mut v: Vec<(i64, String)> = arr(get(g, "tags"))
+        .iter()
+        .map(|t| {
+            (
+                t["id"].as_i64().unwrap_or(0),
+                t["name"].as_str().unwrap_or_default().to_string(),
+            )
+        })
+        .collect();
     if let Some(p) = get(g, "parent_tag").filter(|p| !p.is_null()) {
-        v.push((p["id"].as_i64().unwrap_or(0), p["name"].as_str().unwrap_or_default().to_string()));
+        v.push((
+            p["id"].as_i64().unwrap_or(0),
+            p["name"].as_str().unwrap_or_default().to_string(),
+        ));
     }
     v
 }
@@ -504,7 +679,10 @@ pub async fn create_tag_group(ctx: &Ctx, a: &Args) -> R {
         let (base, client) = ctx.site.ensure_selected()?;
         let name = a.str("name").unwrap_or_default().to_string();
         let existing = list_tag_groups_raw(&client).await?;
-        if existing.iter().any(|g| folded(g["name"].as_str().unwrap_or_default()) == folded(&name)) {
+        if existing
+            .iter()
+            .any(|g| folded(g["name"].as_str().unwrap_or_default()) == folded(&name))
+        {
             return Ok(json_error(
                 "A tag group with this name already exists (case-insensitive advisory preflight)",
                 Some(json!({ "code": "duplicate_name" })),
@@ -517,16 +695,35 @@ pub async fn create_tag_group(ctx: &Ctx, a: &Args) -> R {
             sels.push(p.clone());
         }
         let known: Vec<(i64, String)> = existing.iter().flat_map(group_tags).collect();
-        let combined = resolve_selectors(&client, &sels, a.flag("allow_tag_creation"), known).await?;
+        let combined =
+            resolve_selectors(&client, &sels, a.flag("allow_tag_creation"), known).await?;
         let members = &combined[..tags.len()];
-        let parent = if parent_sel.is_some() { combined.last() } else { None };
+        let parent = if parent_sel.is_some() {
+            combined.last()
+        } else {
+            None
+        };
         if parent.is_some_and(|p| members.iter().any(|m| m.identity == p.identity)) {
-            return Ok(json_error("parent_tag must not also be a member tag", Some(json!({ "code": "parent_member_conflict" }))));
+            return Ok(json_error(
+                "parent_tag must not also be a member tag",
+                Some(json!({ "code": "parent_member_conflict" })),
+            ));
         }
         let perms = perms_of(a.get("permissions").unwrap_or(&Value::Null));
         validate_permission_groups(&client, &perms).await?;
-        let body = complete_body(&json!(name), members, parent, &json!(a.flag("one_per_topic")), &perms);
-        let response = match mutation(&base, client.post_no_retry("/tag_groups.json", json!({ "tag_group": body }))).await {
+        let body = complete_body(
+            &json!(name),
+            members,
+            parent,
+            &json!(a.flag("one_per_topic")),
+            &perms,
+        );
+        let response = match mutation(
+            &base,
+            client.post_no_retry("/tag_groups.json", json!({ "tag_group": body })),
+        )
+        .await
+        {
             Ok(r) => r,
             Err(e) => {
                 if http_error(&e).is_none_or(|h| h.status >= 500) {
@@ -705,7 +902,7 @@ pub async fn delete_tag_group(ctx: &Ctx, a: &Args) -> R {
         match get_tag_group(&client, id).await {
             Ok(_) => return Ok(outcome_unknown("Delete tag group", id, "Post-delete read still returned the tag group")),
             Err(e) => {
-                if !http_error(&e).is_some_and(|h| h.status == 404) {
+                if http_error(&e).is_none_or(|h| h.status != 404) {
                     return Ok(outcome_unknown("Delete tag group", id, &err_text(&e)));
                 }
             }

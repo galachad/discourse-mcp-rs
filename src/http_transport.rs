@@ -19,11 +19,18 @@ pub const LOOPBACK_HOST: &str = "127.0.0.1";
 pub const MAX_HTTP_BODY_BYTES: usize = 4 * 1024 * 1024;
 
 pub fn allowed_hosts(port: u16) -> Vec<String> {
-    vec![format!("localhost:{port}"), format!("127.0.0.1:{port}"), format!("[::1]:{port}")]
+    vec![
+        format!("localhost:{port}"),
+        format!("127.0.0.1:{port}"),
+        format!("[::1]:{port}"),
+    ]
 }
 
 pub fn allowed_origins(port: u16) -> Vec<String> {
-    allowed_hosts(port).into_iter().map(|h| format!("http://{h}")).collect()
+    allowed_hosts(port)
+        .into_iter()
+        .map(|h| format!("http://{h}"))
+        .collect()
 }
 
 #[derive(Default)]
@@ -42,14 +49,24 @@ struct AppState {
 
 fn reject(status: StatusCode, message: &str, code: i64) -> Response {
     let body = json!({"jsonrpc": "2.0", "error": {"code": code, "message": message}, "id": null});
-    (status, [(header::CONTENT_TYPE, "application/json")], body.to_string()).into_response()
+    (
+        status,
+        [(header::CONTENT_TYPE, "application/json")],
+        body.to_string(),
+    )
+        .into_response()
 }
 
 fn header_error(headers: &HeaderMap, port: u16) -> Option<String> {
     let host = headers.get(header::HOST).and_then(|h| h.to_str().ok());
     match host {
         Some(h) if allowed_hosts(port).iter().any(|a| a == h) => {}
-        other => return Some(format!("Invalid Host header: {}", other.unwrap_or("undefined"))),
+        other => {
+            return Some(format!(
+                "Invalid Host header: {}",
+                other.unwrap_or("undefined")
+            ));
+        }
     }
     if let Some(origin) = headers.get(header::ORIGIN) {
         let o = origin.to_str().unwrap_or("");
@@ -76,9 +93,17 @@ async fn health(State(st): State<AppState>) -> Response {
             json!({"status": "restart_required", "message": "The single supported MCP session has closed; restart the process for a new client."}),
         )
     } else {
-        (StatusCode::OK, json!({"status": "ok", "session_model": "single_client"}))
+        (
+            StatusCode::OK,
+            json!({"status": "ok", "session_model": "single_client"}),
+        )
     };
-    (status, [(header::CONTENT_TYPE, "application/json")], body.to_string()).into_response()
+    (
+        status,
+        [(header::CONTENT_TYPE, "application/json")],
+        body.to_string(),
+    )
+        .into_response()
 }
 
 async fn mcp(State(st): State<AppState>, req: Request) -> Response {
@@ -104,7 +129,11 @@ async fn mcp(State(st): State<AppState>, req: Request) -> Response {
         }
     };
     let method = parts.method.clone();
-    let sent_session = parts.headers.get("mcp-session-id").and_then(|v| v.to_str().ok()).map(str::to_string);
+    let sent_session = parts
+        .headers
+        .get("mcp-session-id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
     if method == Method::POST {
         if !bytes.is_empty() && serde_json::from_slice::<Value>(&bytes).is_err() {
             st.logger.error("Request handling error: invalid JSON");
@@ -112,10 +141,16 @@ async fn mcp(State(st): State<AppState>, req: Request) -> Response {
         }
         let parsed: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
         if is_initialize(&parsed) && st.session.lock().unwrap().id.is_some() {
-            return reject(StatusCode::BAD_REQUEST, "Invalid Request: Server already initialized", -32600);
+            return reject(
+                StatusCode::BAD_REQUEST,
+                "Invalid Request: Server already initialized",
+                -32600,
+            );
         }
     }
-    if let (Some(current), Some(sent)) = (st.session.lock().unwrap().id.clone(), sent_session.as_ref()) {
+    if let (Some(current), Some(sent)) =
+        (st.session.lock().unwrap().id.clone(), sent_session.as_ref())
+    {
         if &current != sent {
             return reject(StatusCode::NOT_FOUND, "Session not found", -32001);
         }
@@ -125,14 +160,22 @@ async fn mcp(State(st): State<AppState>, req: Request) -> Response {
         Ok(r) => r,
         Err(e) => {
             st.logger.error(&format!("Request handling error: {e}"));
-            return reject(StatusCode::INTERNAL_SERVER_ERROR, "Internal request handling error", -32603);
+            return reject(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Internal request handling error",
+                -32603,
+            );
         }
     };
     let ok = resp.status().is_success();
     {
         let mut s = st.session.lock().unwrap();
         if s.id.is_none() {
-            if let Some(id) = resp.headers().get("mcp-session-id").and_then(|v| v.to_str().ok()) {
+            if let Some(id) = resp
+                .headers()
+                .get("mcp-session-id")
+                .and_then(|v| v.to_str().ok())
+            {
                 s.id = Some(id.to_string());
             }
         }
@@ -144,7 +187,12 @@ async fn mcp(State(st): State<AppState>, req: Request) -> Response {
 }
 
 async fn not_found() -> Response {
-    (StatusCode::NOT_FOUND, [(header::CONTENT_TYPE, "application/json")], json!({"error": "Not found"}).to_string()).into_response()
+    (
+        StatusCode::NOT_FOUND,
+        [(header::CONTENT_TYPE, "application/json")],
+        json!({"error": "Not found"}).to_string(),
+    )
+        .into_response()
 }
 
 pub fn router(server: DiscourseServer, port: u16, logger: Arc<Logger>) -> Router {
@@ -153,8 +201,17 @@ pub fn router(server: DiscourseServer, port: u16, logger: Arc<Logger>) -> Router
     cfg.allowed_hosts = allowed_hosts(port);
     cfg.allowed_origins = allowed_origins(port);
     cfg.max_request_body_bytes = MAX_HTTP_BODY_BYTES;
-    let svc = StreamableHttpService::new(move || Ok(server.clone()), Arc::new(LocalSessionManager::default()), cfg);
-    let state = AppState { port, session: Arc::new(Mutex::new(Session::default())), mcp: svc, logger };
+    let svc = StreamableHttpService::new(
+        move || Ok(server.clone()),
+        Arc::new(LocalSessionManager::default()),
+        cfg,
+    );
+    let state = AppState {
+        port,
+        session: Arc::new(Mutex::new(Session::default())),
+        mcp: svc,
+        logger,
+    };
     Router::new()
         .route("/health", axum::routing::get(health))
         .route("/mcp", axum::routing::any(mcp))
@@ -166,10 +223,18 @@ pub fn router(server: DiscourseServer, port: u16, logger: Arc<Logger>) -> Router
 pub async fn serve(server: DiscourseServer, port: u16, logger: Arc<Logger>) -> anyhow::Result<()> {
     let app = router(server, port, logger.clone());
     let listener = tokio::net::TcpListener::bind((LOOPBACK_HOST, port)).await?;
-    logger.info(&format!("HTTP transport listening on {LOOPBACK_HOST}:{port}"));
-    logger.info(&format!("Health check available at http://localhost:{port}/health"));
-    logger.info(&format!("MCP endpoint available at http://localhost:{port}/mcp"));
-    axum::serve(listener, app).with_graceful_shutdown(crate::shutdown_signal()).await?;
+    logger.info(&format!(
+        "HTTP transport listening on {LOOPBACK_HOST}:{port}"
+    ));
+    logger.info(&format!(
+        "Health check available at http://localhost:{port}/health"
+    ));
+    logger.info(&format!(
+        "MCP endpoint available at http://localhost:{port}/mcp"
+    ));
+    axum::serve(listener, app)
+        .with_graceful_shutdown(crate::shutdown_signal())
+        .await?;
     logger.info("HTTP server closed");
     Ok(())
 }

@@ -33,7 +33,8 @@ pub async fn shutdown_signal() {
     };
     #[cfg(unix)]
     let term = async {
-        if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+        if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
             s.recv().await;
         }
     };
@@ -96,7 +97,8 @@ async fn run() -> anyhow::Result<()> {
     }
     let mut argv = vec!["discourse-mcp".to_string()];
     argv.extend(args.iter().cloned());
-    let flags = Flags::try_parse_from(argv).map_err(|e| anyhow::anyhow!("{}", e.to_string().trim()))?;
+    let flags =
+        Flags::try_parse_from(argv).map_err(|e| anyhow::anyhow!("{}", e.to_string().trim()))?;
     let profile = config::load_profile(flags.profile.as_deref())?;
     let cfg = config::merge(profile, flags)?;
 
@@ -104,21 +106,31 @@ async fn run() -> anyhow::Result<()> {
     if cfg.read_only == Some(false) {
         logger.info("Deprecated configuration: read_only=false is no longer required and has no effect; use allow_writes=true to enable mutation tools.");
     }
-    logger.info(&format!("Starting Discourse MCP v{}", env!("CARGO_PKG_VERSION")));
+    logger.info(&format!(
+        "Starting Discourse MCP v{}",
+        env!("CARGO_PKG_VERSION")
+    ));
     logger.debug(&format!("Config: {}", redacted_config(&cfg)));
 
-    let site = Arc::new(SiteState::new(logger.clone(), cfg.timeout_ms, cfg.auth_pairs.clone()));
+    let site = Arc::new(SiteState::new(
+        logger.clone(),
+        cfg.timeout_ms,
+        cfg.auth_pairs.clone(),
+    ));
     let mut hide_select_site = false;
     if let Some(s) = &cfg.site {
         let res: anyhow::Result<()> = async {
             let (base, client) = site.build_client(s)?;
             let about = client.get("/about.json").await?;
-            let title = [js::path(&about, &["about", "title"]), js::get(&about, "title")]
-                .into_iter()
-                .flatten()
-                .find(|v| js::truthy(v))
-                .map(js::js_string)
-                .unwrap_or_else(|| base.clone());
+            let title = [
+                js::path(&about, &["about", "title"]),
+                js::get(&about, "title"),
+            ]
+            .into_iter()
+            .flatten()
+            .find(|v| js::truthy(v))
+            .map(js::js_string)
+            .unwrap_or_else(|| base.clone());
             site.select(&base)?;
             hide_select_site = true;
             logger.info(&format!("Tethered to site: {base} ({title})"));

@@ -72,7 +72,11 @@ pub fn normalize_schema(schema: &Value) -> Value {
         out.insert("properties".into(), Value::Object(props));
         let req: Vec<Value> = arr(s.get("required"))
             .iter()
-            .filter(|r| r.as_str().map(|k| s["properties"].get(k).is_some()).unwrap_or(false))
+            .filter(|r| {
+                r.as_str()
+                    .map(|k| s["properties"].get(k).is_some())
+                    .unwrap_or(false)
+            })
             .cloned()
             .collect();
         if !req.is_empty() {
@@ -80,7 +84,9 @@ pub fn normalize_schema(schema: &Value) -> Value {
         }
         Value::Object(out)
     }
-    if schema.get("type").and_then(Value::as_str) == Some("object") && schema.get("properties").is_some() {
+    if schema.get("type").and_then(Value::as_str) == Some("object")
+        && schema.get("properties").is_some()
+    {
         object(schema)
     } else {
         json!({ "type": "object", "properties": {}, "additionalProperties": false })
@@ -106,8 +112,14 @@ pub async fn try_register(ctx: &Ctx) {
             let safe = make_safe_name(name, &mut used);
             out.push(RemoteTool {
                 safe_name: safe,
-                name: name.map(str::to_string).unwrap_or_else(|| js_string(&nul(t.get("name")))),
-                description: t.get("description").and_then(Value::as_str).unwrap_or("").to_string(),
+                name: name
+                    .map(str::to_string)
+                    .unwrap_or_else(|| js_string(&nul(t.get("name")))),
+                description: t
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
                 input_schema: normalize_schema(t.get("inputSchema").unwrap_or(&Value::Null)),
             });
         }
@@ -127,8 +139,12 @@ pub async fn try_register(ctx: &Ctx) {
     .await;
     match res {
         Ok(0) => {}
-        Ok(n) => ctx.logger.info(&format!("Registered {n} remote tool(s) from Tool Execution API.")),
-        Err(e) => ctx.logger.debug(&format!("No Tool Execution API detected: {e}")),
+        Ok(n) => ctx.logger.info(&format!(
+            "Registered {n} remote tool(s) from Tool Execution API."
+        )),
+        Err(e) => ctx
+            .logger
+            .debug(&format!("No Tool Execution API detected: {e}")),
     }
 }
 
@@ -137,18 +153,37 @@ pub async fn call(ctx: &Ctx, tool: &RemoteTool, args: Value) -> Out {
     let res: anyhow::Result<String> = async {
         let (_, client) = ctx.site.ensure_selected()?;
         let res = client
-            .post(&format!("/ai/tools/{}/call", encode_component(&tool.name)), json!({ "arguments": args, "context": {} }))
+            .post(
+                &format!("/ai/tools/{}/call", encode_component(&tool.name)),
+                json!({ "arguments": args, "context": {} }),
+            )
             .await?;
         let result = coalesce([def(&res, "result"), Some(&res)]);
-        let mut lines = vec![if truthy(&result) { js_string(&result) } else { String::new() }];
-        let links: Vec<(String, Option<String>)> = arr(res.get("details").and_then(|d| d.get("artifacts")))
-            .iter()
-            .filter_map(|x| x.get("url").and_then(Value::as_str).map(|u| (u.to_string(), x.get("name").and_then(Value::as_str).map(str::to_string))))
-            .collect();
+        let mut lines = vec![if truthy(&result) {
+            js_string(&result)
+        } else {
+            String::new()
+        }];
+        let links: Vec<(String, Option<String>)> =
+            arr(res.get("details").and_then(|d| d.get("artifacts")))
+                .iter()
+                .filter_map(|x| {
+                    x.get("url").and_then(Value::as_str).map(|u| {
+                        (
+                            u.to_string(),
+                            x.get("name").and_then(Value::as_str).map(str::to_string),
+                        )
+                    })
+                })
+                .collect();
         if !links.is_empty() {
             lines.push("\nArtifacts:".into());
             for (url, name) in links {
-                lines.push(format!("- [{}]({url})", name.filter(|n| !n.is_empty()).unwrap_or_else(|| url.clone())));
+                lines.push(format!(
+                    "- [{}]({url})",
+                    name.filter(|n| !n.is_empty())
+                        .unwrap_or_else(|| url.clone())
+                ));
             }
         }
         Ok(lines.join("\n"))
@@ -167,15 +202,26 @@ mod tests {
     #[test]
     fn safe_names() {
         let mut used = Vec::new();
-        assert_eq!(make_safe_name(Some("my tool.v2"), &mut used), "remote_my_tool_v2");
-        assert_eq!(make_safe_name(Some("my tool.v2"), &mut used), "remote_my_tool_v2_2");
+        assert_eq!(
+            make_safe_name(Some("my tool.v2"), &mut used),
+            "remote_my_tool_v2"
+        );
+        assert_eq!(
+            make_safe_name(Some("my tool.v2"), &mut used),
+            "remote_my_tool_v2_2"
+        );
         assert_eq!(make_safe_name(Some("remote_x"), &mut used), "remote_x");
         assert_eq!(make_safe_name(None, &mut used), "remote_tool");
     }
 
     #[test]
     fn schema_normalization() {
-        let s = normalize_schema(&json!({"type":"object","properties":{"q":{"type":"string","description":"d","minLength":3},"n":{"type":"integer"}},"required":["q"]}));
-        assert_eq!(s, json!({"type":"object","properties":{"q":{"type":"string","description":"d"},"n":{"type":"integer"}},"required":["q"]}));
+        let s = normalize_schema(
+            &json!({"type":"object","properties":{"q":{"type":"string","description":"d","minLength":3},"n":{"type":"integer"}},"required":["q"]}),
+        );
+        assert_eq!(
+            s,
+            json!({"type":"object","properties":{"q":{"type":"string","description":"d"},"n":{"type":"integer"}},"required":["q"]})
+        );
     }
 }

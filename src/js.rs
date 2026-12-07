@@ -2,7 +2,7 @@
 //! TypeScript implementation relies on (`??`, `||`, truthiness, `String(x)`),
 //! so projections stay byte-for-byte compatible.
 
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 /// `value ?? null`: missing or null becomes JSON null.
 pub fn nul(v: Option<&Value>) -> Value {
@@ -91,13 +91,27 @@ pub fn js_string(v: &Value) -> String {
             } else {
                 let f = n.as_f64().unwrap_or(0.0);
                 if f.fract() == 0.0 && f.abs() < 1e21 {
-                    if f == 0.0 { "0".to_string() } else { format!("{f:.0}") }
+                    if f == 0.0 {
+                        "0".to_string()
+                    } else {
+                        format!("{f:.0}")
+                    }
                 } else {
                     f.to_string()
                 }
             }
         }
-        Value::Array(a) => a.iter().map(|x| if x.is_null() { String::new() } else { js_string(x) }).collect::<Vec<_>>().join(","),
+        Value::Array(a) => a
+            .iter()
+            .map(|x| {
+                if x.is_null() {
+                    String::new()
+                } else {
+                    js_string(x)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(","),
         Value::Object(_) => "[object Object]".into(),
     }
 }
@@ -114,28 +128,18 @@ pub fn is_array(v: Option<&Value>) -> bool {
     matches!(v, Some(Value::Array(_)))
 }
 
-pub fn has_key(v: &Value, key: &str) -> bool {
-    matches!(v, Value::Object(m) if m.contains_key(key))
-}
-
 /// JS `Number.isInteger`.
 pub fn is_integer(v: Option<&Value>) -> bool {
     match v {
-        Some(Value::Number(n)) => n.is_i64() || n.is_u64() || n.as_f64().map(|f| f.fract() == 0.0 && f.is_finite()).unwrap_or(false),
+        Some(Value::Number(n)) => {
+            n.is_i64()
+                || n.is_u64()
+                || n.as_f64()
+                    .map(|f| f.fract() == 0.0 && f.is_finite())
+                    .unwrap_or(false)
+        }
         _ => false,
     }
-}
-
-pub fn is_positive_integer(v: Option<&Value>) -> bool {
-    is_integer(v) && v.and_then(Value::as_f64).unwrap_or(0.0) > 0.0
-}
-
-pub fn is_string(v: Option<&Value>) -> bool {
-    matches!(v, Some(Value::String(_)))
-}
-
-pub fn as_str(v: Option<&Value>) -> Option<&str> {
-    v.and_then(Value::as_str)
 }
 
 pub fn is_finite_number(v: Option<&Value>) -> bool {
@@ -147,7 +151,10 @@ pub fn num(v: Option<&Value>) -> Option<f64> {
 }
 
 pub fn i64v(v: Option<&Value>) -> Option<i64> {
-    v.and_then(|x| x.as_i64().or_else(|| x.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64)))
+    v.and_then(|x| {
+        x.as_i64()
+            .or_else(|| x.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64))
+    })
 }
 
 /// Copy `key` from `src` into `dst` only when present (`"k" in obj`).
@@ -173,11 +180,6 @@ pub fn char_len(s: &str) -> usize {
     s.chars().count()
 }
 
-/// JSON number from usize.
-pub fn n(v: usize) -> Value {
-    json!(v)
-}
-
 /// Build an object from (key, value) pairs, keeping insertion order.
 pub fn obj(pairs: Vec<(&str, Value)>) -> Value {
     let mut m = Map::new();
@@ -192,16 +194,6 @@ pub fn into_map(v: Value) -> Map<String, Value> {
         Value::Object(m) => m,
         _ => Map::new(),
     }
-}
-
-/// Spread `b` into `a` (`{...a, ...b}`).
-pub fn spread(mut a: Map<String, Value>, b: Value) -> Map<String, Value> {
-    if let Value::Object(m) = b {
-        for (k, v) in m {
-            a.insert(k, v);
-        }
-    }
-    a
 }
 
 /// `encodeURIComponent`.
@@ -282,7 +274,11 @@ pub fn query_string(values: &[(&str, Option<Value>)]) -> String {
         }
     }
     let e = p.encode();
-    if e.is_empty() { String::new() } else { format!("?{e}") }
+    if e.is_empty() {
+        String::new()
+    } else {
+        format!("?{e}")
+    }
 }
 
 /// `bounded(value, limit)`.
@@ -290,39 +286,6 @@ pub fn bounded(v: Option<&Value>, limit: usize) -> Value {
     match v {
         None | Some(Value::Null) => Value::Null,
         Some(x) => Value::String(slice_chars(&js_string(x), limit)),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn truthiness() {
-        assert!(!truthy(&json!(0)));
-        assert!(!truthy(&json!("")));
-        assert!(truthy(&json!([])));
-        assert!(truthy(&json!("a")));
-    }
-
-    #[test]
-    fn query_string_skips_empty_and_expands_arrays() {
-        let q = query_string(&[("a", Some(json!("x y"))), ("b", None), ("c", Some(json!(""))), ("ids", Some(json!([1, 2])))]);
-        assert_eq!(q, "?a=x+y&ids%5B%5D=1&ids%5B%5D=2");
-        assert_eq!(query_string(&[]), "");
-    }
-
-    #[test]
-    fn encode_component_matches_js() {
-        assert_eq!(encode_component("a b/c?d=é"), "a%20b%2Fc%3Fd%3D%C3%A9");
-        assert_eq!(encode_component("A-z_.!~*'()"), "A-z_.!~*'()");
-    }
-
-    #[test]
-    fn js_string_numbers() {
-        assert_eq!(js_string(&json!(3.0)), "3");
-        assert_eq!(js_string(&json!(1.5)), "1.5");
-        assert_eq!(js_string(&json!([1, null, "a"])), "1,,a");
     }
 }
 
@@ -380,7 +343,9 @@ pub fn string_to_number(s: &str) -> f64 {
         if p.is_empty() {
             return f64::NAN;
         }
-        u128::from_str_radix(p, r).map(|v| v as f64).unwrap_or(f64::NAN)
+        u128::from_str_radix(p, r)
+            .map(|v| v as f64)
+            .unwrap_or(f64::NAN)
     };
     if let Some(h) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
         return radix(h, 16);
@@ -397,7 +362,11 @@ pub fn string_to_number(s: &str) -> f64 {
         _ => {}
     }
     let valid = regex::Regex::new(r"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$").unwrap();
-    if valid.is_match(t) { t.parse().unwrap_or(f64::NAN) } else { f64::NAN }
+    if valid.is_match(t) {
+        t.parse().unwrap_or(f64::NAN)
+    } else {
+        f64::NAN
+    }
 }
 
 pub fn is_js_integer(f: f64) -> bool {
@@ -411,7 +380,9 @@ pub fn num_value(f: f64) -> Value {
     } else if f.fract() == 0.0 && f.abs() < 9.007_199_254_740_992e15 {
         Value::from(f as i64)
     } else {
-        serde_json::Number::from_f64(f).map(Value::Number).unwrap_or(Value::Null)
+        serde_json::Number::from_f64(f)
+            .map(Value::Number)
+            .unwrap_or(Value::Null)
     }
 }
 
@@ -508,10 +479,58 @@ pub fn record(v: Option<&Value>) -> Option<&Map<String, Value>> {
 
 /// `a ?? b ?? default`: first non-null item, else the default.
 pub fn coal_or(items: &[Option<&Value>], default: Value) -> Value {
-    items.iter().flatten().find(|v| !v.is_null()).map(|v| (*v).clone()).unwrap_or(default)
+    items
+        .iter()
+        .flatten()
+        .find(|v| !v.is_null())
+        .map(|v| (*v).clone())
+        .unwrap_or(default)
 }
 
 /// First non-null item (treating trailing nulls as absent).
 pub fn coal_nn(items: &[Option<&Value>]) -> Option<Value> {
-    items.iter().flatten().find(|v| !v.is_null()).map(|v| (*v).clone())
+    items
+        .iter()
+        .flatten()
+        .find(|v| !v.is_null())
+        .map(|v| (*v).clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn truthiness() {
+        assert!(!truthy(&json!(0)));
+        assert!(!truthy(&json!("")));
+        assert!(truthy(&json!([])));
+        assert!(truthy(&json!("a")));
+    }
+
+    #[test]
+    fn query_string_skips_empty_and_expands_arrays() {
+        let q = query_string(&[
+            ("a", Some(json!("x y"))),
+            ("b", None),
+            ("c", Some(json!(""))),
+            ("ids", Some(json!([1, 2]))),
+        ]);
+        assert_eq!(q, "?a=x+y&ids%5B%5D=1&ids%5B%5D=2");
+        assert_eq!(query_string(&[]), "");
+    }
+
+    #[test]
+    fn encode_component_matches_js() {
+        assert_eq!(encode_component("a b/c?d=é"), "a%20b%2Fc%3Fd%3D%C3%A9");
+        assert_eq!(encode_component("A-z_.!~*'()"), "A-z_.!~*'()");
+    }
+
+    #[test]
+    fn js_string_numbers() {
+        assert_eq!(js_string(&json!(3.0)), "3");
+        assert_eq!(js_string(&json!(1.5)), "1.5");
+        assert_eq!(js_string(&json!([1, null, "a"])), "1,,a");
+    }
 }

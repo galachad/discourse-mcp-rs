@@ -19,7 +19,11 @@ pub async fn select_site(ctx: &Ctx, a: &Args) -> R {
     let res: anyhow::Result<Value> = async {
         let (base, client) = ctx.site.build_client(site)?;
         let about = client.get("/about.json").await?;
-        let title = or([path(&about, &["about", "title"]), get(&about, "title"), Some(&Value::String(base.clone()))]);
+        let title = or([
+            path(&about, &["about", "title"]),
+            get(&about, "title"),
+            Some(&Value::String(base.clone())),
+        ]);
         ctx.site.select(&base)?;
         if ctx.opts.tools_mode != ToolsMode::DiscourseApiOnly {
             crate::remote::try_register(ctx).await;
@@ -46,17 +50,32 @@ pub async fn search(ctx: &Ctx, a: &Args) -> R {
             let results: Vec<Value> = topics
                 .iter()
                 .take(max)
-                .map(|t| obj(vec![("id", nul(get(t, "id"))), ("slug", nul(get(t, "slug"))), ("title", nul(get(t, "title")))]))
+                .map(|t| {
+                    obj(vec![
+                        ("id", nul(get(t, "id"))),
+                        ("slug", nul(get(t, "slug"))),
+                        ("title", nul(get(t, "title"))),
+                    ])
+                })
                 .collect();
             let total = results.len();
-            Ok(json_response(paginated("results", results, json!({ "total": total, "has_more": topics.len() > max }))))
+            Ok(json_response(paginated(
+                "results",
+                results,
+                json!({ "total": total, "has_more": topics.len() > max }),
+            )))
         }
         Err(e) => Ok(json_error(format!("Search failed: {}", msg(&e)), None)),
     }
 }
 
 fn authoritative_total(data: &Value, list: &Value) -> Option<Value> {
-    for v in [get(list, "total"), get(list, "total_count"), get(data, "total"), get(data, "total_count")] {
+    for v in [
+        get(list, "total"),
+        get(list, "total_count"),
+        get(data, "total"),
+        get(data, "total_count"),
+    ] {
         if is_finite_number(v) {
             return v.cloned();
         }
@@ -71,13 +90,22 @@ pub async fn filter_topics(ctx: &Ctx, a: &Args) -> R {
     let trimmed = a.str("filter").map(|f| f.trim().to_string());
     let has_filter = trimmed.as_deref().map(|f| !f.is_empty()).unwrap_or(false);
     if view == "filtered" && !has_filter {
-        return Ok(validation_error("filter", "A nonblank filter is required for the filtered view"));
+        return Ok(validation_error(
+            "filter",
+            "A nonblank filter is required for the filtered view",
+        ));
     }
     if view != "filtered" && has_filter {
-        return Ok(validation_error("filter", "filter is only supported by the filtered view"));
+        return Ok(validation_error(
+            "filter",
+            "filter is only supported by the filtered view",
+        ));
     }
     if view != "top" && a.has("top_period") {
-        return Ok(validation_error("top_period", "top_period is only supported by the top view"));
+        return Ok(validation_error(
+            "top_period",
+            "top_period is only supported by the top view",
+        ));
     }
     let res: anyhow::Result<Value> = async {
         let (_, client) = ctx.site.ensure_selected()?;
@@ -89,7 +117,11 @@ pub async fn filter_topics(ctx: &Ctx, a: &Args) -> R {
             p.set("per_page", per_page.to_string());
             format!("/filter.json?{}", p.encode())
         } else {
-            let pr = if view == "hot" { "daily".to_string() } else { a.str("top_period").unwrap_or("weekly").to_string() };
+            let pr = if view == "hot" {
+                "daily".to_string()
+            } else {
+                a.str("top_period").unwrap_or("weekly").to_string()
+            };
             period = json!(pr);
             p.set("period", pr);
             p.set("page", page.to_string());
@@ -107,7 +139,11 @@ pub async fn filter_topics(ctx: &Ctx, a: &Args) -> R {
             def(&data, "more_url"),
         ]));
         let extra = upstream.len() as i64 > per_page;
-        let results: Vec<Value> = upstream.iter().take(per_page.max(0) as usize).map(project_list_topic).collect();
+        let results: Vec<Value> = upstream
+            .iter()
+            .take(per_page.max(0) as usize)
+            .map(project_list_topic)
+            .collect();
         let mut meta = Map::new();
         meta.insert("view".into(), json!(view));
         meta.insert("top_period".into(), period);
@@ -129,7 +165,11 @@ pub async fn filter_topics(ctx: &Ctx, a: &Args) -> R {
 
 fn post_number(p: &Value) -> i64 {
     let v = get(p, "post_number");
-    if truthy_opt(v) { i64v(v).unwrap_or(0) } else { 0 }
+    if truthy_opt(v) {
+        i64v(v).unwrap_or(0)
+    } else {
+        0
+    }
 }
 
 pub async fn read_topic(ctx: &Ctx, a: &Args) -> R {
@@ -209,7 +249,10 @@ pub async fn read_topic(ctx: &Ctx, a: &Args) -> R {
     .await;
     Ok(match res {
         Ok(v) => json_response(v),
-        Err(e) => json_error(format!("Failed to read topic {topic_id}: {}", msg(&e)), None),
+        Err(e) => json_error(
+            format!("Failed to read topic {topic_id}: {}", msg(&e)),
+            None,
+        ),
     })
 }
 
@@ -217,12 +260,24 @@ pub async fn read_post(ctx: &Ctx, a: &Args) -> R {
     let post_id = a.i64("post_id").unwrap_or(0);
     let res: anyhow::Result<Value> = async {
         let (_, client) = ctx.site.ensure_selected()?;
-        let data = client.get_cached(&format!("/posts/{post_id}.json?include_raw=true"), 10_000).await?;
+        let data = client
+            .get_cached(&format!("/posts/{post_id}.json?include_raw=true"), 10_000)
+            .await?;
         let limit = ctx.max_read();
-        let raw = js_string(&or([get(&data, "raw"), get(&data, "cooked"), Some(&json!(""))]));
+        let raw = js_string(&or([
+            get(&data, "raw"),
+            get(&data, "cooked"),
+            Some(&json!("")),
+        ]));
         let mut m = Map::new();
         m.insert("id".into(), or_else(get(&data, "id"), json!(post_id)));
-        for k in ["topic_id", "topic_slug", "post_number", "username", "created_at"] {
+        for k in [
+            "topic_id",
+            "topic_slug",
+            "post_number",
+            "username",
+            "created_at",
+        ] {
             m.insert(k.into(), or_else(get(&data, k), Value::Null));
         }
         m.insert("raw".into(), json!(slice_chars(&raw, limit)));
@@ -359,12 +414,28 @@ pub async fn search_posts(ctx: &Ctx, a: &Args) -> R {
         q.set("expanded", "true");
         q.set("q", ctx.search_query(&query));
         q.set("page", page.to_string());
-        let data = with_rate_limit(&format!("discourse-api:{base}"), 200, client.get(&format!("/search.json?{}", q.encode()))).await?;
-        let posts: Vec<Value> = arr(get(&data, "posts")).iter().map(|p| project_post(p, ctx.max_read(), false)).collect();
+        let data = with_rate_limit(
+            &format!("discourse-api:{base}"),
+            200,
+            client.get(&format!("/search.json?{}", q.encode())),
+        )
+        .await?;
+        let posts: Vec<Value> = arr(get(&data, "posts"))
+            .iter()
+            .map(|p| project_post(p, ctx.max_read(), false))
+            .collect();
         let mut m = Map::new();
         let returned = posts.len();
         m.insert("posts".into(), Value::Array(posts));
-        m.insert("topics".into(), Value::Array(arr(get(&data, "topics")).iter().map(project_search_topic).collect()));
+        m.insert(
+            "topics".into(),
+            Value::Array(
+                arr(get(&data, "topics"))
+                    .iter()
+                    .map(project_search_topic)
+                    .collect(),
+            ),
+        );
         for (k, v) in project_side_loads(&data) {
             m.insert(k, v);
         }
@@ -396,16 +467,29 @@ pub async fn get_user(ctx: &Ctx, a: &Args) -> R {
         let user = or([get(&data, "user"), Some(&data)]);
         let mut m = Map::new();
         insert_some(&mut m, "id", get(&user, "id").cloned());
-        m.insert("username".into(), or_else(get(&user, "username"), json!(username)));
+        m.insert(
+            "username".into(),
+            or_else(get(&user, "username"), json!(username)),
+        );
         m.insert("name".into(), or_else(get(&user, "name"), Value::Null));
         m.insert("trust_level".into(), coalesce([def(&user, "trust_level")]));
-        m.insert("created_at".into(), or_else(get(&user, "created_at"), Value::Null));
+        m.insert(
+            "created_at".into(),
+            or_else(get(&user, "created_at"), Value::Null),
+        );
         m.insert(
             "bio".into(),
-            if truthy_opt(get(&user, "bio_raw")) { json!(slice_chars(&js_string(&user["bio_raw"]), 500)) } else { Value::Null },
+            if truthy_opt(get(&user, "bio_raw")) {
+                json!(slice_chars(&js_string(&user["bio_raw"]), 500))
+            } else {
+                Value::Null
+            },
         );
         m.insert("admin".into(), or_else(get(&user, "admin"), json!(false)));
-        m.insert("moderator".into(), or_else(get(&user, "moderator"), json!(false)));
+        m.insert(
+            "moderator".into(),
+            or_else(get(&user, "moderator"), json!(false)),
+        );
         let has_admin = require_admin(&ctx.site).is_none();
         if has_admin && ctx.opts.show_emails {
             let emails = client.get(&format!("/u/{enc}/emails.json")).await?;
@@ -423,12 +507,21 @@ pub async fn get_user(ctx: &Ctx, a: &Args) -> R {
 /// `projectLegacyUserPost`.
 pub fn project_legacy_user_post(action: &Value) -> Value {
     let mut m = Map::new();
-    m.insert("id".into(), coalesce([def(action, "post_id"), def(action, "id")]));
+    m.insert(
+        "id".into(),
+        coalesce([def(action, "post_id"), def(action, "id")]),
+    );
     for k in ["topic_id", "post_number", "slug", "title", "created_at"] {
         insert_some(&mut m, k, get(action, k).cloned());
     }
-    m.insert("excerpt".into(), or_else(get(action, "excerpt"), Value::Null));
-    m.insert("category_id".into(), or_else(get(action, "category_id"), Value::Null));
+    m.insert(
+        "excerpt".into(),
+        or_else(get(action, "excerpt"), Value::Null),
+    );
+    m.insert(
+        "category_id".into(),
+        or_else(get(action, "category_id"), Value::Null),
+    );
     Value::Object(m)
 }
 
@@ -440,16 +533,30 @@ pub async fn list_user_posts(ctx: &Ctx, a: &Args) -> R {
         let (_, client) = ctx.site.ensure_selected()?;
         let offset = page * limit;
         let data = client
-            .get(&format!("/user_actions.json?offset={offset}&username={}&filter=4,5", encode_component(&username)))
+            .get(&format!(
+                "/user_actions.json?offset={offset}&username={}&filter=4,5",
+                encode_component(&username)
+            ))
             .await?;
         let actions = arr(get(&data, "user_actions"));
-        let posts: Vec<Value> = actions.iter().take(limit as usize).map(project_legacy_user_post).collect();
-        Ok(paginated("posts", posts, json!({ "page": page, "limit": limit, "has_more": actions.len() as i64 >= limit })))
+        let posts: Vec<Value> = actions
+            .iter()
+            .take(limit as usize)
+            .map(project_legacy_user_post)
+            .collect();
+        Ok(paginated(
+            "posts",
+            posts,
+            json!({ "page": page, "limit": limit, "has_more": actions.len() as i64 >= limit }),
+        ))
     }
     .await;
     Ok(match res {
         Ok(v) => json_response(v),
-        Err(e) => json_error(format!("Failed to get posts for {username}: {}", msg(&e)), None),
+        Err(e) => json_error(
+            format!("Failed to get posts for {username}: {}", msg(&e)),
+            None,
+        ),
     })
 }
 
@@ -475,7 +582,9 @@ pub async fn list_users(ctx: &Ctx, a: &Args) -> R {
         if ctx.opts.show_emails {
             p.set("show_emails", "true");
         }
-        let data = client.get(&format!("/admin/users/list/{query}.json?{}", p.encode())).await?;
+        let data = client
+            .get(&format!("/admin/users/list/{query}.json?{}", p.encode()))
+            .await?;
         if !data.is_array() && truthy(&data) {
             anyhow::bail!("(data || []).map is not a function");
         }
@@ -489,16 +598,29 @@ pub async fn list_users(ctx: &Ctx, a: &Args) -> R {
                 for k in ["name", "email", "avatar_template"] {
                     m.insert(k.into(), or_else(get(u, k), Value::Null));
                 }
-                m.insert("trust_level".into(), coalesce([def(u, "trust_level"), Some(&json!(0))]));
-                m.insert("created_at".into(), or_else(get(u, "created_at"), Value::Null));
-                m.insert("last_seen_at".into(), or_else(get(u, "last_seen_at"), Value::Null));
+                m.insert(
+                    "trust_level".into(),
+                    coalesce([def(u, "trust_level"), Some(&json!(0))]),
+                );
+                m.insert(
+                    "created_at".into(),
+                    or_else(get(u, "created_at"), Value::Null),
+                );
+                m.insert(
+                    "last_seen_at".into(),
+                    or_else(get(u, "last_seen_at"), Value::Null),
+                );
                 for k in ["admin", "moderator", "suspended", "silenced"] {
                     m.insert(k.into(), coalesce([def(u, k), Some(&json!(false))]));
                 }
                 Value::Object(m)
             })
             .collect();
-        Ok(json_response(paginated("users", users, json!({ "page": page, "limit": 100, "has_more": list.len() >= 100 }))))
+        Ok(json_response(paginated(
+            "users",
+            users,
+            json!({ "page": page, "limit": 100, "has_more": list.len() >= 100 }),
+        )))
     }
     .await;
     Ok(match res {
@@ -525,13 +647,33 @@ const USER_ACTION_TYPES: &[(&str, i64)] = &[
 
 pub fn project_user_action(action: &Value, max_read: usize) -> Value {
     let t = i64v(get(action, "action_type"));
-    let name = USER_ACTION_TYPES.iter().find(|(_, id)| Some(*id) == t).map(|(n, _)| *n).unwrap_or("unknown");
+    let name = USER_ACTION_TYPES
+        .iter()
+        .find(|(_, id)| Some(*id) == t)
+        .map(|(n, _)| *n)
+        .unwrap_or("unknown");
     let mut m = Map::new();
     m.insert("action_type".into(), json!(name));
-    m.insert("action_type_id".into(), coalesce([def(action, "action_type")]));
+    m.insert(
+        "action_type_id".into(),
+        coalesce([def(action, "action_type")]),
+    );
     m.insert("id".into(), coalesce([def(action, "id")]));
-    m.insert("post_id".into(), coalesce([def(action, "post_id"), def(action, "id")]));
-    for k in ["topic_id", "post_number", "username", "acting_username", "target_username", "slug", "title", "category_id", "created_at"] {
+    m.insert(
+        "post_id".into(),
+        coalesce([def(action, "post_id"), def(action, "id")]),
+    );
+    for k in [
+        "topic_id",
+        "post_number",
+        "username",
+        "acting_username",
+        "target_username",
+        "slug",
+        "title",
+        "category_id",
+        "created_at",
+    ] {
         m.insert(k.into(), coalesce([def(action, k)]));
     }
     m.insert("excerpt".into(), bounded(get(action, "excerpt"), max_read));

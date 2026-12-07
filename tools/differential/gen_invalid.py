@@ -1,5 +1,6 @@
 import json
-tools=json.load(open("/tmp/dmcp/all.json"))["tools/list"]["tools"]
+import os
+tools=[e["tool"] for e in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),"../../assets/catalog.json")))]
 cases=[]
 for t in tools:
     s=t["inputSchema"]; props=s.get("properties",{}); calls=[[t["name"],{}],[t["name"],{"zz_unknown":1}]]

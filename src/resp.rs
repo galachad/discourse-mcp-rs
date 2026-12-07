@@ -44,16 +44,18 @@ pub fn text_error(message: impl Into<String>) -> Out {
 }
 
 pub fn validation_error(path: &str, message: &str) -> Out {
-    json_error("Validation failed", Some(json!({ "issues": [{ "path": path, "message": message }] })))
+    json_error(
+        "Validation failed",
+        Some(json!({ "issues": [{ "path": path, "message": message }] })),
+    )
 }
 
 pub fn validation_issues(issues: Vec<(String, String)>) -> Out {
-    let list: Vec<Value> = issues.into_iter().map(|(p, m)| json!({ "path": p, "message": m })).collect();
+    let list: Vec<Value> = issues
+        .into_iter()
+        .map(|(p, m)| json!({ "path": p, "message": m }))
+        .collect();
     json_error("Validation failed", Some(json!({ "issues": list })))
-}
-
-pub fn is_error(out: &Out) -> bool {
-    out.get("isError").and_then(Value::as_bool).unwrap_or(false)
 }
 
 /// `e?.message || String(e)`.
@@ -84,7 +86,10 @@ pub fn upstream_error(action: &str, e: &anyhow::Error) -> Out {
                 Value::String(s) => s.clone(),
                 other => json_text(other),
             };
-            let re = regex::Regex::new(r"(?i)(?:wait|retry(?: after)?)[^0-9]{0,20}(\d+)\s*(?:seconds?|secs?)").unwrap();
+            let re = regex::Regex::new(
+                r"(?i)(?:wait|retry(?: after)?)[^0-9]{0,20}(\d+)\s*(?:seconds?|secs?)",
+            )
+            .unwrap();
             if let Some(c) = re.captures(&serialized) {
                 if let Ok(n) = c[1].parse::<u64>() {
                     d.insert("retry_after_seconds".into(), json!(n));
@@ -94,7 +99,10 @@ pub fn upstream_error(action: &str, e: &anyhow::Error) -> Out {
         }
         return json_error(format!("{action}: {}", h.message), Some(Value::Object(d)));
     }
-    json_error(format!("{action}: {}", msg(e)), Some(json!({ "code": "request_failed" })))
+    json_error(
+        format!("{action}: {}", msg(e)),
+        Some(json!({ "code": "request_failed" })),
+    )
 }
 
 pub fn mutation_error(action: &str, e: &anyhow::Error) -> Out {
@@ -102,11 +110,20 @@ pub fn mutation_error(action: &str, e: &anyhow::Error) -> Out {
         let mut d = Map::new();
         d.insert(
             "code".into(),
-            json!(if h.status == 400 || h.status == 422 { "invalid_parameters" } else { "upstream_error" }),
+            json!(if h.status == 400 || h.status == 422 {
+                "invalid_parameters"
+            } else {
+                "upstream_error"
+            }),
         );
         d.insert("status".into(), json!(h.status));
         if let Some(Value::Array(errs)) = h.body.get("errors") {
-            let list: Vec<Value> = errs.iter().filter(|x| x.is_string()).take(20).cloned().collect();
+            let list: Vec<Value> = errs
+                .iter()
+                .filter(|x| x.is_string())
+                .take(20)
+                .cloned()
+                .collect();
             if !list.is_empty() {
                 d.insert("errors".into(), Value::Array(list));
             }
@@ -140,17 +157,25 @@ pub fn plugin_error(action: &str, plugin: &str, e: &anyhow::Error) -> Out {
 
 fn require_site_auth(site: &SiteState, admin: bool) -> Option<Out> {
     let Some(base) = site.site_base() else {
-        return Some(json_error("No site selected. Call discourse_select_site first.", None));
+        return Some(json_error(
+            "No site selected. Call discourse_select_site first.",
+            None,
+        ));
     };
     let t = site.auth_type(Some(&base));
     if t == "none" {
         return Some(json_error(
-            format!("No auth configured for selected site ({base}). Add a matching auth_pairs entry and restart."),
+            format!(
+                "No auth configured for selected site ({base}). Add a matching auth_pairs entry and restart."
+            ),
             None,
         ));
     }
     if admin && t != "api_key" && t != "user_api_key" {
-        return Some(json_error(format!("Admin API key or admin user API key required for selected site ({base})."), None));
+        return Some(json_error(
+            format!("Admin API key or admin user API key required for selected site ({base})."),
+            None,
+        ));
     }
     None
 }
@@ -161,7 +186,10 @@ pub fn require_authenticated(site: &SiteState) -> Option<Out> {
 
 pub fn require_write(site: &SiteState, allow_writes: bool) -> Option<Out> {
     if !allow_writes {
-        return Some(json_error("Writes are disabled. Run with --allow_writes to enable.", None));
+        return Some(json_error(
+            "Writes are disabled. Run with --allow_writes to enable.",
+            None,
+        ));
     }
     require_site_auth(site, false)
 }
@@ -177,7 +205,9 @@ pub fn require_global_api_key(site: &SiteState, capability: &str) -> Option<Out>
     let base = site.site_base().unwrap_or_default();
     if site.auth_type(Some(&base)) != "api_key" {
         return Some(json_error(
-            format!("{capability} requires a global Discourse API key; a User API Key cannot provide this authority."),
+            format!(
+                "{capability} requires a global Discourse API key; a User API Key cannot provide this authority."
+            ),
             None,
         ));
     }
@@ -193,15 +223,21 @@ pub fn require_acting_user(site: &SiteState, author_username: Option<&str>) -> O
 
 // ---- rate limiting ----
 
-static LIMITERS: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<Option<Instant>>>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+type Limiters = Mutex<HashMap<String, Arc<tokio::sync::Mutex<Option<Instant>>>>>;
+
+static LIMITERS: LazyLock<Limiters> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// Run `op` exclusively for `key`, spacing operation starts by `interval_ms`.
 pub async fn with_rate_limit<T, F>(key: &str, interval_ms: u64, op: F) -> T
 where
     F: std::future::Future<Output = T>,
 {
-    let lock = LIMITERS.lock().unwrap().entry(key.to_string()).or_default().clone();
+    let lock = LIMITERS
+        .lock()
+        .unwrap()
+        .entry(key.to_string())
+        .or_default()
+        .clone();
     let mut last = lock.lock().await;
     if let Some(prev) = *last {
         let wait = Duration::from_millis(interval_ms).saturating_sub(prev.elapsed());
@@ -225,8 +261,32 @@ pub fn paginated(name: &str, items: Vec<Value>, meta: Value) -> Value {
     Value::Object(m)
 }
 
-pub fn read_annotations() -> Value {
-    json!({ "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true })
+/// An SDK-level input validation failure (zod refinement/transform issue):
+/// `MCP error -32602: Input validation error: Invalid arguments for tool T: msg at path`.
+pub fn input_error(tool: &str, issues: &[(String, String)]) -> Out {
+    let text = issues
+        .iter()
+        .map(|(p, m)| {
+            if p.is_empty() {
+                m.clone()
+            } else {
+                format!("{m} at {p}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    text_error(format!(
+        "MCP error -32602: Input validation error: Invalid arguments for tool {tool}: {text}"
+    ))
+}
+
+/// A read GET spaced through the shared `discourse-api:{base}` 200 ms queue.
+pub async fn paced_get(
+    base: &str,
+    client: &crate::http::HttpClient,
+    path: &str,
+) -> anyhow::Result<Value> {
+    with_rate_limit(&format!("discourse-api:{base}"), 200, client.get(path)).await
 }
 
 #[cfg(test)]
@@ -236,8 +296,12 @@ mod tests {
 
     #[test]
     fn upstream_429_extracts_retry() {
-        let e: anyhow::Error =
-            HttpError { status: 429, message: "HTTP 429 Too Many Requests".into(), body: json!({"errors":["Please wait 12 seconds"]}) }.into();
+        let e: anyhow::Error = HttpError {
+            status: 429,
+            message: "HTTP 429 Too Many Requests".into(),
+            body: json!({"errors":["Please wait 12 seconds"]}),
+        }
+        .into();
         let out = upstream_error("X", &e);
         let text = out["content"][0]["text"].as_str().unwrap();
         let v: Value = serde_json::from_str(text).unwrap();
@@ -254,20 +318,4 @@ mod tests {
         rate_limit("t", 50).await;
         assert!(start.elapsed() >= Duration::from_millis(95));
     }
-}
-
-/// An SDK-level input validation failure (zod refinement/transform issue):
-/// `MCP error -32602: Input validation error: Invalid arguments for tool T: msg at path`.
-pub fn input_error(tool: &str, issues: &[(String, String)]) -> Out {
-    let text = issues
-        .iter()
-        .map(|(p, m)| if p.is_empty() { m.clone() } else { format!("{m} at {p}") })
-        .collect::<Vec<_>>()
-        .join("\n");
-    text_error(format!("MCP error -32602: Input validation error: Invalid arguments for tool {tool}: {text}"))
-}
-
-/// A read GET spaced through the shared `discourse-api:{base}` 200 ms queue.
-pub async fn paced_get(base: &str, client: &crate::http::HttpClient, path: &str) -> anyhow::Result<Value> {
-    with_rate_limit(&format!("discourse-api:{base}"), 200, client.get(path)).await
 }

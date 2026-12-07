@@ -1,8 +1,8 @@
 //! Built-in tool handlers, dispatched by tool name.
 
 pub mod activity;
-pub mod ai;
 pub mod admin;
+pub mod ai;
 pub mod ai_custom;
 pub mod analytics;
 pub mod args;
@@ -18,8 +18,8 @@ pub mod webhooks;
 pub mod workflows;
 pub mod writes;
 
-use serde_json::Value;
 use args::Args;
+use serde_json::Value;
 
 use crate::ctx::Ctx;
 use crate::resp::{Out, text_error};
@@ -83,14 +83,22 @@ pub async fn dispatch(ctx: &Ctx, name: &str, a: &Args) -> Option<Out> {
         "discourse_update_group" => groups::update_group(ctx, a).await,
         "discourse_delete_group" => groups::delete_group(ctx, a).await,
         "discourse_list_group_members" => groups::list_group_members(ctx, a).await,
-        "discourse_list_group_membership_requests" => groups::list_group_membership_requests(ctx, a).await,
-        "discourse_invite_group_members_by_email" => groups::invite_group_members_by_email(ctx, a).await,
-        "discourse_handle_group_membership_request" => groups::handle_group_membership_request(ctx, a).await,
+        "discourse_list_group_membership_requests" => {
+            groups::list_group_membership_requests(ctx, a).await
+        }
+        "discourse_invite_group_members_by_email" => {
+            groups::invite_group_members_by_email(ctx, a).await
+        }
+        "discourse_handle_group_membership_request" => {
+            groups::handle_group_membership_request(ctx, a).await
+        }
         "discourse_request_group_membership" => groups::request_group_membership(ctx, a).await,
         "discourse_join_group" => groups::join_or_leave_group(ctx, a, true).await,
         "discourse_leave_group" => groups::join_or_leave_group(ctx, a, false).await,
         "discourse_list_group_posts" => groups::list_group_posts(ctx, a).await,
-        n if n.starts_with("discourse_add_group_") || n.starts_with("discourse_remove_group_") => groups::member_mutation(ctx, a, n).await,
+        n if n.starts_with("discourse_add_group_") || n.starts_with("discourse_remove_group_") => {
+            groups::member_mutation(ctx, a, n).await
+        }
         "discourse_search_tag_groups" => tag_groups::search_tag_groups(ctx, a).await,
         "discourse_list_tag_groups" => tag_groups::list_tag_groups(ctx, a).await,
         "discourse_get_tag_group" => tag_groups::get_tag_group_tool(ctx, a).await,
@@ -101,9 +109,13 @@ pub async fn dispatch(ctx: &Ctx, name: &str, a: &Args) -> Option<Out> {
         "discourse_list_reviewables" => moderation::list_reviewables(ctx, a).await,
         "discourse_list_reviewable_topics" => moderation::list_reviewable_topics(ctx, a).await,
         "discourse_get_reviewable" => moderation::get_reviewable(ctx, a).await,
-        "discourse_get_user_moderation_summary" => moderation::get_user_moderation_summary(ctx, a).await,
+        "discourse_get_user_moderation_summary" => {
+            moderation::get_user_moderation_summary(ctx, a).await
+        }
         "discourse_get_post_revision" => moderation::get_post_revision(ctx, a).await,
-        "discourse_perform_reviewable_action" => moderation::perform_reviewable_action(ctx, a).await,
+        "discourse_perform_reviewable_action" => {
+            moderation::perform_reviewable_action(ctx, a).await
+        }
         "discourse_list_workflows" => workflows::list_workflows(ctx, a).await,
         "discourse_get_workflow" => workflows::get_workflow(ctx, a).await,
         "discourse_list_workflow_node_types" => workflows::list_node_types(ctx, a).await,
@@ -167,7 +179,9 @@ pub async fn dispatch(ctx: &Ctx, name: &str, a: &Args) -> Option<Out> {
 /// zod `preprocess` steps that run before schema validation.
 pub fn preprocess(name: &str, args: &mut serde_json::Value) -> Vec<String> {
     let mut blanked = Vec::new();
-    let Some(m) = args.as_object_mut() else { return blanked };
+    let Some(m) = args.as_object_mut() else {
+        return blanked;
+    };
     // groups/common.ts optionalString(): blank strings become undefined.
     let blank_to_undefined: &[&str] = match name {
         "discourse_list_groups" => &["filter", "username"],
@@ -181,16 +195,24 @@ pub fn preprocess(name: &str, args: &mut serde_json::Value) -> Vec<String> {
         "discourse_create_theme" | "discourse_update_theme" => &["name"],
         "discourse_list_groups" => &["filter", "username"],
         "discourse_get_group" | "discourse_create_group" | "discourse_update_group" => &["name"],
-        "discourse_list_group_members" | "discourse_list_group_membership_requests" => &["name", "filter"],
+        "discourse_list_group_members" | "discourse_list_group_membership_requests" => {
+            &["name", "filter"]
+        }
         "discourse_request_group_membership" => &["name", "reason"],
         "discourse_search_tag_groups" => &["q"],
         "discourse_perform_reviewable_action" => &["action_id"],
         "discourse_create_tag_group" | "discourse_update_tag_group" => &["name"],
         _ => &[],
     };
-    if matches!(name, "discourse_create_tag_group" | "discourse_update_tag_group") {
+    if matches!(
+        name,
+        "discourse_create_tag_group" | "discourse_update_tag_group"
+    ) {
         // optionalParentTagSchema: blank placeholder strings are treated as omitted.
-        if m.get("parent_tag").and_then(|v| v.as_str()).is_some_and(|s| s.trim().is_empty()) {
+        if m.get("parent_tag")
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| s.trim().is_empty())
+        {
             m.shift_remove("parent_tag");
         }
         let trim_name = |v: &mut serde_json::Value| {
@@ -210,7 +232,9 @@ pub fn preprocess(name: &str, args: &mut serde_json::Value) -> Vec<String> {
         "discourse_create_group" => &["owner_usernames", "usernames"],
         "discourse_search_tag_groups" => &["names"],
         "discourse_invite_group_members_by_email" => &["emails"],
-        n if n.starts_with("discourse_add_group_") || n.starts_with("discourse_remove_group_") => &["usernames", "user_emails"],
+        n if n.starts_with("discourse_add_group_") || n.starts_with("discourse_remove_group_") => {
+            &["usernames", "user_emails"]
+        }
         _ => &[],
     };
     for k in trimmed_items {
@@ -228,7 +252,10 @@ pub fn preprocess(name: &str, args: &mut serde_json::Value) -> Vec<String> {
         }
     }
     for k in blank_to_undefined {
-        if m.get(*k).and_then(|v| v.as_str()).is_some_and(|s| s.trim().is_empty()) {
+        if m.get(*k)
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| s.trim().is_empty())
+        {
             m.shift_remove(*k);
             blanked.push(k.to_string());
         }
@@ -240,7 +267,9 @@ pub fn preprocess(name: &str, args: &mut serde_json::Value) -> Vec<String> {
 pub fn refine(name: &str, a: &Args) -> Vec<(String, String)> {
     let mut issues = Vec::new();
     let unique_ids: &[&str] = match name {
-        "discourse_create_webhook" | "discourse_update_webhook" => &["event_type_ids", "category_ids", "tag_ids", "group_ids"],
+        "discourse_create_webhook" | "discourse_update_webhook" => {
+            &["event_type_ids", "category_ids", "tag_ids", "group_ids"]
+        }
         _ => &[],
     };
     for k in unique_ids {
@@ -270,18 +299,27 @@ pub fn refine(name: &str, a: &Args) -> Vec<(String, String)> {
             let mut seen = std::collections::HashSet::new();
             for (i, n) in names.iter().enumerate() {
                 if !seen.insert(n.as_str().unwrap_or_default().to_lowercase()) {
-                    issues.push((format!("names[{i}]"), "names must be unique case-insensitively".into()));
+                    issues.push((
+                        format!("names[{i}]"),
+                        "names must be unique case-insensitively".into(),
+                    ));
                 }
             }
         }
     }
-    if matches!(name, "discourse_create_tag_group" | "discourse_update_tag_group") {
+    if matches!(
+        name,
+        "discourse_create_tag_group" | "discourse_update_tag_group"
+    ) {
         if let Some(perms) = a.array("permissions") {
             let mut seen = std::collections::HashSet::new();
             for (i, p) in perms.iter().enumerate() {
                 let g = p.get("group_id").map(|v| v.to_string()).unwrap_or_default();
                 if !seen.insert(g.clone()) {
-                    issues.push((format!("permissions[{i}].group_id"), format!("group_id {g} appears more than once")));
+                    issues.push((
+                        format!("permissions[{i}].group_id"),
+                        format!("group_id {g} appears more than once"),
+                    ));
                 }
             }
         }
@@ -293,43 +331,86 @@ pub fn refine(name: &str, a: &Args) -> Vec<(String, String)> {
         if let Some(ids) = a.array("subagent_ids") {
             for (i, v) in ids.iter().enumerate() {
                 if v.as_f64() == Some(0.0) {
-                    issues.push((format!("subagent_ids[{i}]"), "Agent ID must be nonzero".into()));
+                    issues.push((
+                        format!("subagent_ids[{i}]"),
+                        "Agent ID must be nonzero".into(),
+                    ));
                 }
             }
-            let uniq: std::collections::HashSet<String> = ids.iter().map(crate::js::js_string).collect();
+            let uniq: std::collections::HashSet<String> =
+                ids.iter().map(crate::js::js_string).collect();
             if uniq.len() > 20 {
-                issues.push(("subagent_ids".into(), "At most 20 unique subagent IDs are allowed".into()));
+                issues.push((
+                    "subagent_ids".into(),
+                    "At most 20 unique subagent IDs are allowed".into(),
+                ));
             }
         }
     }
-    if matches!(name, "discourse_ai_create_custom_tool" | "discourse_ai_update_custom_tool" | "discourse_ai_import_custom_tool") {
+    if matches!(
+        name,
+        "discourse_ai_create_custom_tool"
+            | "discourse_ai_update_custom_tool"
+            | "discourse_ai_import_custom_tool"
+    ) {
         let (params, prefix) = if name == "discourse_ai_import_custom_tool" {
-            (a.get("ai_tool").and_then(|t| t.get("parameters")), "ai_tool.parameters")
+            (
+                a.get("ai_tool").and_then(|t| t.get("parameters")),
+                "ai_tool.parameters",
+            )
         } else {
             (a.get("parameters"), "parameters")
         };
-        for (i, p) in params.and_then(Value::as_array).map(|v| v.as_slice()).unwrap_or_default().iter().enumerate() {
+        for (i, p) in params
+            .and_then(Value::as_array)
+            .map(|v| v.as_slice())
+            .unwrap_or_default()
+            .iter()
+            .enumerate()
+        {
             if let Some(items) = p.get("enum").and_then(Value::as_array) {
-                let uniq: std::collections::HashSet<String> = items.iter().map(crate::js::js_string).collect();
+                let uniq: std::collections::HashSet<String> =
+                    items.iter().map(crate::js::js_string).collect();
                 if uniq.len() != items.len() {
-                    issues.push((format!("{prefix}[{i}].enum"), "enum values must be unique".into()));
+                    issues.push((
+                        format!("{prefix}[{i}].enum"),
+                        "enum values must be unique".into(),
+                    ));
                 }
             }
         }
     }
     if name == "discourse_ai_import_agent" {
-        let ok = |k: &str| a.get("bundle").and_then(|b| b.get(k)).is_some_and(Value::is_object);
+        let ok = |k: &str| {
+            a.get("bundle")
+                .and_then(|b| b.get(k))
+                .is_some_and(Value::is_object)
+        };
         if !ok("agent") && !ok("persona") {
-            issues.push(("bundle".into(), "Agent import bundle must contain an agent or persona object".into()));
+            issues.push((
+                "bundle".into(),
+                "Agent import bundle must contain an agent or persona object".into(),
+            ));
         }
     }
-    if name == "discourse_ai_update_feature_config" && a.get("settings").and_then(Value::as_object).is_some_and(|m| m.is_empty()) {
+    if name == "discourse_ai_update_feature_config"
+        && a.get("settings")
+            .and_then(Value::as_object)
+            .is_some_and(|m| m.is_empty())
+    {
         issues.push(("settings".into(), "Provide at least one setting".into()));
     }
     if name == "discourse_update_theme_translations" {
-        let n = a.get("translations").and_then(|v| v.as_object()).map(|m| m.len()).unwrap_or(0);
+        let n = a
+            .get("translations")
+            .and_then(|v| v.as_object())
+            .map(|m| m.len())
+            .unwrap_or(0);
         if n == 0 || n > 200 {
-            issues.push(("translations".into(), "translations must contain 1-200 entries".into()));
+            issues.push((
+                "translations".into(),
+                "translations must contain 1-200 entries".into(),
+            ));
         }
     }
     issues
@@ -347,7 +428,8 @@ mod tests {
             .map(|e| e.name())
             .filter(|n| n.starts_with("discourse_"))
             .filter(|n| {
-                let by_prefix = n.starts_with("discourse_add_group_") || n.starts_with("discourse_remove_group_");
+                let by_prefix = n.starts_with("discourse_add_group_")
+                    || n.starts_with("discourse_remove_group_");
                 !by_prefix && !dispatch.contains(&format!("\"{n}\" =>"))
             })
             .collect();

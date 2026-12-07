@@ -15,21 +15,51 @@ const BASE: &str = "/admin/plugins/discourse-workflows";
 
 fn workflow_error(action: &str, e: &anyhow::Error) -> Out {
     if let Some(z) = e.downcast_ref::<super::tag_groups::ZodErr>() {
-        return validation_issues(z.0.iter().map(|(p, i)| (p.join("."), i["message"].as_str().unwrap_or_default().to_string())).collect());
+        return validation_issues(
+            z.0.iter()
+                .map(|(p, i)| {
+                    (
+                        p.join("."),
+                        i["message"].as_str().unwrap_or_default().to_string(),
+                    )
+                })
+                .collect(),
+        );
     }
     if let Some(h) = http_error(e) {
         if h.status == 404 {
-            return json_error(format!("Failed to {action}: workflows plugin disabled, item not found, or the API key is not admin"), None);
+            return json_error(
+                format!(
+                    "Failed to {action}: workflows plugin disabled, item not found, or the API key is not admin"
+                ),
+                None,
+            );
         }
         if let Some(d) = coal(&[get(&h.body, "errors"), get(&h.body, "error")]).filter(truthy) {
             let text = match &d {
-                Value::Array(a) => a.iter().map(|x| if x.is_null() { String::new() } else { js_string(x) }).collect::<Vec<_>>().join("; "),
+                Value::Array(a) => a
+                    .iter()
+                    .map(|x| {
+                        if x.is_null() {
+                            String::new()
+                        } else {
+                            js_string(x)
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("; "),
                 other => js_string(other),
             };
-            return json_error(format!("Failed to {action}: {text}"), Some(json!({ "status": h.status })));
+            return json_error(
+                format!("Failed to {action}: {text}"),
+                Some(json!({ "status": h.status })),
+            );
         }
         if h.status == 429 {
-            return json_error(format!("Failed to {action}: rate limited; retry"), Some(json!({ "status": 429 })));
+            return json_error(
+                format!("Failed to {action}: rate limited; retry"),
+                Some(json!({ "status": 429 })),
+            );
         }
     }
     json_error(format!("Failed to {action}: {}", msg(e)), None)
@@ -51,7 +81,7 @@ fn query_string(m: &Map<String, Value>) -> String {
             Value::Null => {}
             Value::Array(items) => {
                 for i in items {
-                    p.append(&format!("{k}[]"), &js_string(i));
+                    p.append(&format!("{k}[]"), js_string(i));
                 }
             }
             other => {
@@ -82,11 +112,17 @@ fn assign(m: &mut Map<String, Value>, k: &str, v: Option<Value>) {
 
 fn to_connection_list(v: &Value) -> anyhow::Result<Vec<Value>> {
     let mut out = Vec::new();
-    let Some(obj) = v.as_object() else { return Ok(out) };
+    let Some(obj) = v.as_object() else {
+        return Ok(out);
+    };
     for (from, ports) in obj {
-        let Some(ports) = ports.as_object() else { continue };
+        let Some(ports) = ports.as_object() else {
+            continue;
+        };
         for (ty, groups) in ports {
-            let Some(groups) = groups.as_array() else { anyhow::bail!("groups.forEach is not a function") };
+            let Some(groups) = groups.as_array() else {
+                anyhow::bail!("groups.forEach is not a function")
+            };
             for (oi, edges) in groups.iter().enumerate() {
                 for edge in arr(Some(edges)) {
                     out.push(json!({
@@ -106,7 +142,10 @@ fn flat_edge(raw: &Value, idx: usize) -> anyhow::Result<(String, String, String,
         match get(raw, k) {
             Some(Value::String(x)) if !x.is_empty() => x.clone(),
             Some(Value::String(_)) => {
-                issues.push((vec![idx.to_string(), k.into()], json!({ "message": "Too small: expected string to have >=1 characters" })));
+                issues.push((
+                    vec![idx.to_string(), k.into()],
+                    json!({ "message": "Too small: expected string to have >=1 characters" }),
+                ));
                 String::new()
             }
             other => {
@@ -118,15 +157,24 @@ fn flat_edge(raw: &Value, idx: usize) -> anyhow::Result<(String, String, String,
                     Some(Value::Array(_)) => "array",
                     _ => "object",
                 };
-                issues.push((vec![idx.to_string(), k.into()], json!({ "message": format!("Invalid input: expected string, received {t}") })));
+                issues.push((
+                    vec![idx.to_string(), k.into()],
+                    json!({ "message": format!("Invalid input: expected string, received {t}") }),
+                ));
                 String::new()
             }
         }
     };
     let from = s("from", &mut issues);
     let to = s("to", &mut issues);
-    let ty = if get(raw, "type").is_none() { "main".to_string() } else { s("type", &mut issues) };
-    let oi = get(raw, "output_index").and_then(Value::as_u64).unwrap_or(0);
+    let ty = if get(raw, "type").is_none() {
+        "main".to_string()
+    } else {
+        s("type", &mut issues)
+    };
+    let oi = get(raw, "output_index")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
     let ii = get(raw, "input_index").cloned().unwrap_or(json!(0));
     if !issues.is_empty() {
         return Err(super::tag_groups::ZodErr(issues).into());
@@ -135,17 +183,26 @@ fn flat_edge(raw: &Value, idx: usize) -> anyhow::Result<(String, String, String,
 }
 
 fn to_nested(v: &Value) -> anyhow::Result<Value> {
-    let Value::Array(edges) = v else { return Ok(v.clone()) };
+    let Value::Array(edges) = v else {
+        return Ok(v.clone());
+    };
     let mut nested = Map::new();
     for (i, raw) in edges.iter().enumerate() {
         let (from, to, ty, oi, ii) = flat_edge(raw, i)?;
         let ports = nested.entry(from).or_insert_with(|| json!({}));
-        let groups = ports.as_object_mut().unwrap().entry(ty).or_insert_with(|| json!([]));
+        let groups = ports
+            .as_object_mut()
+            .unwrap()
+            .entry(ty)
+            .or_insert_with(|| json!([]));
         let g = groups.as_array_mut().unwrap();
         while g.len() as u64 <= oi {
             g.push(json!([]));
         }
-        g[oi as usize].as_array_mut().unwrap().push(json!({ "node": to, "type": "main", "index": ii }));
+        g[oi as usize]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "node": to, "type": "main", "index": ii }));
     }
     let mut out = Value::Object(nested);
     js_key_order(&mut out);
@@ -176,7 +233,14 @@ fn parse_connections(v: &Value) -> Value {
                 for (ty, groups) in ports.as_object().into_iter().flatten() {
                     let gs: Vec<Value> = arr(Some(groups))
                         .iter()
-                        .map(|g| Value::Array(arr(Some(g)).iter().map(|e| reorder(e, &["node", "type", "index"])).collect()))
+                        .map(|g| {
+                            Value::Array(
+                                arr(Some(g))
+                                    .iter()
+                                    .map(|e| reorder(e, &["node", "type", "index"]))
+                                    .collect(),
+                            )
+                        })
                         .collect();
                     pm.insert(ty.clone(), Value::Array(gs));
                 }
@@ -190,7 +254,9 @@ fn parse_connections(v: &Value) -> Value {
 
 /// zod passthrough output order: shape keys first, then the rest.
 fn reorder(v: &Value, shape: &[&str]) -> Value {
-    let Some(o) = v.as_object() else { return v.clone() };
+    let Some(o) = v.as_object() else {
+        return v.clone();
+    };
     let mut m = Map::new();
     for k in shape {
         if let Some(x) = o.get(*k) {
@@ -205,10 +271,22 @@ fn reorder(v: &Value, shape: &[&str]) -> Value {
     Value::Object(m)
 }
 
-const NODE_SHAPE: &[&str] = &["id", "type", "name", "parameters", "credentials", "position"];
+const NODE_SHAPE: &[&str] = &[
+    "id",
+    "type",
+    "name",
+    "parameters",
+    "credentials",
+    "position",
+];
 
 fn parse_nodes(v: &Value) -> Value {
-    Value::Array(arr(Some(v)).iter().map(|n| reorder(n, NODE_SHAPE)).collect())
+    Value::Array(
+        arr(Some(v))
+            .iter()
+            .map(|n| reorder(n, NODE_SHAPE))
+            .collect(),
+    )
 }
 
 fn shape_workflow(raw: &Value) -> Value {
@@ -231,7 +309,10 @@ fn shape_workflow(raw: &Value) -> Value {
     assign(&mut m, "updated_by", ub);
     let conns = coal_or(&[get(&wf, "connections")], json!({}));
     m.insert("connections".into(), conns.clone());
-    m.insert("connection_list".into(), Value::Array(to_connection_list(&conns).unwrap_or_default()));
+    m.insert(
+        "connection_list".into(),
+        Value::Array(to_connection_list(&conns).unwrap_or_default()),
+    );
     Value::Object(m)
 }
 
@@ -240,7 +321,10 @@ fn execution_result(raw: &Value) -> Value {
     let mut e = Map::new();
     insert_some(&mut e, "id", get(&ex, "id").cloned());
     insert_some(&mut e, "workflow_id", get(&ex, "workflow_id").cloned());
-    e.insert("status".into(), coal_or(&[get(&ex, "status")], json!("pending")));
+    e.insert(
+        "status".into(),
+        coal_or(&[get(&ex, "status")], json!("pending")),
+    );
     json!({ "execution": e, "poll": "discourse_get_workflow_execution" })
 }
 
@@ -270,13 +354,26 @@ wf_tool!(list_workflows, "list workflows", |ctx, a| {
     }
     let (_, client) = ctx.site.ensure_selected()?;
     let args = shape_ordered("discourse_list_workflows", a, &[]);
-    let data = client.get(&format!("{BASE}/workflows.json{}", query_string(&args))).await?;
+    let data = client
+        .get(&format!("{BASE}/workflows.json{}", query_string(&args)))
+        .await?;
     let rows: Vec<Value> = arr(get(&data, "workflows"))
         .iter()
         .map(|w| {
             let triggers: Vec<Value> = arr(get(w, "nodes"))
                 .iter()
-                .filter(|n| get(n, "type").map(|t| if t.is_null() { String::new() } else { js_string(t) }).unwrap_or_default().starts_with("trigger:"))
+                .filter(|n| {
+                    get(n, "type")
+                        .map(|t| {
+                            if t.is_null() {
+                                String::new()
+                            } else {
+                                js_string(t)
+                            }
+                        })
+                        .unwrap_or_default()
+                        .starts_with("trigger:")
+                })
                 .map(|n| {
                     let mut t = Map::new();
                     for k in ["id", "name", "type"] {
@@ -286,7 +383,15 @@ wf_tool!(list_workflows, "list workflows", |ctx, a| {
                 })
                 .collect();
             let mut r = Map::new();
-            for k in ["id", "name", "tags", "has_unpublished_changes", "last_execution_status", "last_execution_at", "timezone"] {
+            for k in [
+                "id",
+                "name",
+                "tags",
+                "has_unpublished_changes",
+                "last_execution_status",
+                "last_execution_at",
+                "timezone",
+            ] {
                 insert_some(&mut r, k, get(w, k).cloned());
             }
             r.insert("triggers".into(), Value::Array(triggers));
@@ -312,20 +417,42 @@ wf_tool!(get_workflow, "get workflow", |ctx, a| {
         return Ok(e);
     }
     let (_, client) = ctx.site.ensure_selected()?;
-    Ok(json_response(shape_workflow(&client.get(&format!("{BASE}/workflows/{}.json", id_text(a, "id"))).await?)))
+    Ok(json_response(shape_workflow(
+        &client
+            .get(&format!("{BASE}/workflows/{}.json", id_text(a, "id")))
+            .await?,
+    )))
 });
 
 fn output_keys(node: &Value) -> Vec<Value> {
     let ports = get(node, "ports");
-    let v = coal_or(&[get(node, "outputs"), ports.and_then(|p| get(p, "outputs")), ports], json!({}));
+    let v = coal_or(
+        &[
+            get(node, "outputs"),
+            ports.and_then(|p| get(p, "outputs")),
+            ports,
+        ],
+        json!({}),
+    );
     match &v {
         Value::Array(items) => items
             .iter()
-            .map(|i| if i.is_string() { i.clone() } else { coal_or(&[get(i, "type"), get(i, "name"), get(i, "key")], Value::Null) })
+            .map(|i| {
+                if i.is_string() {
+                    i.clone()
+                } else {
+                    coal_or(
+                        &[get(i, "type"), get(i, "name"), get(i, "key")],
+                        Value::Null,
+                    )
+                }
+            })
             .filter(truthy)
             .collect(),
         Value::Object(o) => o.keys().map(|k| json!(k)).collect(),
-        Value::String(s) => (0..s.encode_utf16().count()).map(|i| json!(i.to_string())).collect(),
+        Value::String(s) => (0..s.encode_utf16().count())
+            .map(|i| json!(i.to_string()))
+            .collect(),
         _ => vec![],
     }
 }
@@ -354,11 +481,17 @@ wf_tool!(list_node_types, "list workflow node types", |ctx, a| {
             .collect(),
         _ => vec![],
     };
-    let ident = a.str("identifier").filter(|s| !s.is_empty()).map(str::to_string);
+    let ident = a
+        .str("identifier")
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
     if let Some(kind) = a.str("kind").filter(|s| !s.is_empty()) {
         nodes.retain(|n| {
             get(n, "kind") == Some(&json!(kind))
-                || coal_nn(&[get(n, "identifier")]).map(|i| js_string(&i)).unwrap_or_default().starts_with(&format!("{kind}:"))
+                || coal_nn(&[get(n, "identifier")])
+                    .map(|i| js_string(&i))
+                    .unwrap_or_default()
+                    .starts_with(&format!("{kind}:"))
         });
     }
     if a.flag("manually_triggerable_only") {
@@ -373,11 +506,26 @@ wf_tool!(list_node_types, "list workflow node types", |ctx, a| {
             let mut m = Map::new();
             let keys: &[&str] = if ident.is_some() {
                 &[
-                    "identifier", "kind", "available", "manually_triggerable", "label", "properties", "inputs", "outputs", "ports",
-                    "output_contracts", "capabilities",
+                    "identifier",
+                    "kind",
+                    "available",
+                    "manually_triggerable",
+                    "label",
+                    "properties",
+                    "inputs",
+                    "outputs",
+                    "ports",
+                    "output_contracts",
+                    "capabilities",
                 ]
             } else {
-                &["identifier", "kind", "available", "manually_triggerable", "label"]
+                &[
+                    "identifier",
+                    "kind",
+                    "available",
+                    "manually_triggerable",
+                    "label",
+                ]
             };
             for k in keys {
                 insert_some(&mut m, k, get(n, k).cloned());
@@ -391,8 +539,16 @@ wf_tool!(list_node_types, "list workflow node types", |ctx, a| {
     let mut out = Map::new();
     out.insert("node_types".into(), Value::Array(node_types));
     if ident.is_some() {
-        insert_some(&mut out, "credential_types", get(&data, "credential_types").cloned());
-        insert_some(&mut out, "expression_context", get(&data, "expression_context").cloned());
+        insert_some(
+            &mut out,
+            "credential_types",
+            get(&data, "credential_types").cloned(),
+        );
+        insert_some(
+            &mut out,
+            "expression_context",
+            get(&data, "expression_context").cloned(),
+        );
     }
     Ok(json_response(Value::Object(out)))
 });
@@ -413,10 +569,17 @@ wf_tool!(resolve_entity, "resolve workflow entity", |ctx, a| {
         _ => "/chat/api/channels.json".into(),
     };
     let (_, client) = ctx.site.ensure_selected()?;
-    let suffix = if kind == "user" { format!("?term={}", encode_component(&query)) } else { String::new() };
+    let suffix = if kind == "user" {
+        format!("?term={}", encode_component(&query))
+    } else {
+        String::new()
+    };
     let data = client.get(&format!("{endpoint}{suffix}")).await?;
     let cands = match kind.as_str() {
-        "category" => coal(&[get(&data, "category_list").and_then(|c| get(c, "categories")), get(&data, "categories")]),
+        "category" => coal(&[
+            get(&data, "category_list").and_then(|c| get(c, "categories")),
+            get(&data, "categories"),
+        ]),
         "tag" => coal(&[get(&data, "tags")]),
         "user" => coal(&[get(&data, "users")]),
         "group" => coal(&[get(&data, "groups")]),
@@ -426,10 +589,23 @@ wf_tool!(resolve_entity, "resolve workflow entity", |ctx, a| {
     }
     .unwrap_or(json!([]));
     let needle = query.to_lowercase();
-    let label = |i: &Value| coal(&[get(i, "name"), get(i, "username"), get(i, "text"), get(i, "slug")]);
+    let label = |i: &Value| {
+        coal(&[
+            get(i, "name"),
+            get(i, "username"),
+            get(i, "text"),
+            get(i, "slug"),
+        ])
+    };
     let matches: Vec<Value> = arr(Some(&cands))
         .iter()
-        .filter(|i| label(i).map(|v| js_string(&v)).unwrap_or_default().to_lowercase().contains(&needle))
+        .filter(|i| {
+            label(i)
+                .map(|v| js_string(&v))
+                .unwrap_or_default()
+                .to_lowercase()
+                .contains(&needle)
+        })
         .take(10)
         .map(|i| {
             let mut m = Map::new();
@@ -469,7 +645,9 @@ wf_tool!(list_executions, "list workflow executions", |ctx, a| {
     insert_some(&mut q, "limit", a.get("limit").cloned());
     let data = client.get(&format!("{route}{}", query_string(&q))).await?;
     let ex = coal_or(&[get(&data, "executions")], json!([]));
-    let lm = get(&data, "meta").and_then(|m| get(m, "load_more_executions")).cloned();
+    let lm = get(&data, "meta")
+        .and_then(|m| get(m, "load_more_executions"))
+        .cloned();
     Ok(json_response(paginated(
         "executions",
         arr(Some(&ex)).to_vec(),
@@ -486,7 +664,11 @@ wf_tool!(get_execution, "get workflow execution", |ctx, a| {
         return Ok(e);
     }
     let (_, client) = ctx.site.ensure_selected()?;
-    Ok(json_response(client.get(&format!("{BASE}/executions/{}.json", id_text(a, "id"))).await?))
+    Ok(json_response(
+        client
+            .get(&format!("{BASE}/executions/{}.json", id_text(a, "id")))
+            .await?,
+    ))
 });
 
 wf_tool!(list_versions, "list workflow versions", |ctx, a| {
@@ -494,13 +676,22 @@ wf_tool!(list_versions, "list workflow versions", |ctx, a| {
         return Ok(e);
     }
     let (_, client) = ctx.site.ensure_selected()?;
-    let data = client.get(&format!("{BASE}/workflows/{}/versions.json", id_text(a, "workflow_id"))).await?;
+    let data = client
+        .get(&format!(
+            "{BASE}/workflows/{}/versions.json",
+            id_text(a, "workflow_id")
+        ))
+        .await?;
     let versions: Vec<Value> = arr(get(&data, "versions"))
         .iter()
         .map(|v| {
             let mut m = Map::new();
             insert_some(&mut m, "id", coal(&[get(v, "id"), get(v, "version_id")]));
-            insert_some(&mut m, "version_id", coal(&[get(v, "version_id"), get(v, "id")]));
+            insert_some(
+                &mut m,
+                "version_id",
+                coal(&[get(v, "version_id"), get(v, "id")]),
+            );
             insert_some(&mut m, "created_at", get(v, "created_at").cloned());
             let cb = get(v, "created_by").map(|c| {
                 if truthy(c) {
@@ -526,12 +717,18 @@ wf_tool!(list_credentials, "list workflow credentials", |ctx, a| {
     }
     let (_, client) = ctx.site.ensure_selected()?;
     let args = shape_ordered("discourse_list_workflow_credentials", a, &[]);
-    let data = client.get(&format!("{BASE}/credentials.json{}", query_string(&args))).await?;
+    let data = client
+        .get(&format!("{BASE}/credentials.json{}", query_string(&args)))
+        .await?;
     let mut creds = arr(coal(&[get(&data, "credentials")]).as_ref()).to_vec();
     if let Some(t) = a.str("type").filter(|s| !s.is_empty()) {
-        creds.retain(|c| get(c, "type") == Some(&json!(t)) || get(c, "credential_type") == Some(&json!(t)));
+        creds.retain(|c| {
+            get(c, "type") == Some(&json!(t)) || get(c, "credential_type") == Some(&json!(t))
+        });
     }
-    let lm = get(&data, "meta").and_then(|m| get(m, "load_more_credentials")).cloned();
+    let lm = get(&data, "meta")
+        .and_then(|m| get(m, "load_more_credentials"))
+        .cloned();
     Ok(json_response(paginated(
         "credentials",
         creds,
@@ -543,14 +740,25 @@ wf_tool!(list_credentials, "list workflow credentials", |ctx, a| {
     )))
 });
 
-wf_tool!(evaluate_expression, "evaluate workflow expression", |ctx, a| {
-    if let Some(e) = admin(ctx) {
-        return Ok(e);
+wf_tool!(
+    evaluate_expression,
+    "evaluate workflow expression",
+    |ctx, a| {
+        if let Some(e) = admin(ctx) {
+            return Ok(e);
+        }
+        let (_, client) = ctx.site.ensure_selected()?;
+        let body = shape_ordered("discourse_evaluate_workflow_expression", a, &[]);
+        Ok(json_response(
+            client
+                .post(
+                    &format!("{BASE}/expressions/evaluate.json"),
+                    Value::Object(body),
+                )
+                .await?,
+        ))
     }
-    let (_, client) = ctx.site.ensure_selected()?;
-    let body = shape_ordered("discourse_evaluate_workflow_expression", a, &[]);
-    Ok(json_response(client.post(&format!("{BASE}/expressions/evaluate.json"), Value::Object(body)).await?))
-});
+);
 
 wf_tool!(create_workflow, "create workflow", |ctx, a| {
     if let Some(e) = write(ctx) {
@@ -559,7 +767,10 @@ wf_tool!(create_workflow, "create workflow", |ctx, a| {
     if a.get("nodes").is_some() != a.get("connections").is_some() {
         anyhow::bail!("nodes and connections must be provided together");
     }
-    let template_id = a.str("template_id").filter(|s| !s.is_empty()).map(str::to_string);
+    let template_id = a
+        .str("template_id")
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
     if template_id.is_some() && a.get("nodes").is_some() {
         anyhow::bail!("template_id cannot be combined with nodes/connections");
     }
@@ -583,7 +794,11 @@ wf_tool!(create_workflow, "create workflow", |ctx, a| {
     }
     insert_some(&mut wf, "tags", a.get("tags").cloned());
     insert_some(&mut wf, "static_data", a.get("static_data").cloned());
-    Ok(json_response(shape_workflow(&client.post(&format!("{BASE}/workflows.json"), json!({ "workflow": wf })).await?)))
+    Ok(json_response(shape_workflow(
+        &client
+            .post(&format!("{BASE}/workflows.json"), json!({ "workflow": wf }))
+            .await?,
+    )))
 });
 
 fn uuid_v4() -> String {
@@ -591,7 +806,14 @@ fn uuid_v4() -> String {
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
     let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32])
+    format!(
+        "{}-{}-{}-{}-{}",
+        &h[0..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..32]
+    )
 }
 
 fn resolve_node(nodes: &[Value], r: &str) -> anyhow::Result<usize> {
@@ -607,39 +829,82 @@ fn resolve_node(nodes: &[Value], r: &str) -> anyhow::Result<usize> {
     Ok(m[0])
 }
 
-fn apply_operations(source_nodes: &Value, source_conns: &Value, ops: &[Value]) -> anyhow::Result<(Value, Value)> {
+fn apply_operations(
+    source_nodes: &Value,
+    source_conns: &Value,
+    ops: &[Value],
+) -> anyhow::Result<(Value, Value)> {
     let mut nodes: Vec<Value> = arr(Some(source_nodes)).to_vec();
     let mut flat = to_connection_list(source_conns)?;
-    let s = |o: &Value, k: &str| get(o, k).and_then(Value::as_str).filter(|x| !x.is_empty()).map(str::to_string);
+    let s = |o: &Value, k: &str| {
+        get(o, k)
+            .and_then(Value::as_str)
+            .filter(|x| !x.is_empty())
+            .map(str::to_string)
+    };
     for op in ops {
         match get(op, "op").and_then(Value::as_str).unwrap_or_default() {
             "add_node" => {
                 let mut node = reorder(get(op, "node").unwrap_or(&json!({})), NODE_SHAPE);
-                let id = coal_nn(&[get(op, "id"), get(&node, "id")]).unwrap_or_else(|| json!(uuid_v4()));
-                node.as_object_mut().unwrap().insert("id".into(), id.clone());
-                if nodes.iter().any(|n| get(n, "id") == Some(&id) || get(n, "name") == get(&node, "name")) {
-                    anyhow::bail!("Workflow node id or name already exists: '{}'", get(&node, "name").map(js_string).unwrap_or_default());
+                let id =
+                    coal_nn(&[get(op, "id"), get(&node, "id")]).unwrap_or_else(|| json!(uuid_v4()));
+                node.as_object_mut()
+                    .unwrap()
+                    .insert("id".into(), id.clone());
+                if nodes
+                    .iter()
+                    .any(|n| get(n, "id") == Some(&id) || get(n, "name") == get(&node, "name"))
+                {
+                    anyhow::bail!(
+                        "Workflow node id or name already exists: '{}'",
+                        get(&node, "name").map(js_string).unwrap_or_default()
+                    );
                 }
                 nodes.push(node);
             }
             "update_node_parameters" => {
-                let r = s(op, "id").or_else(|| get(op, "name").and_then(Value::as_str).map(str::to_string)).unwrap_or_default();
+                let r = s(op, "id")
+                    .or_else(|| get(op, "name").and_then(Value::as_str).map(str::to_string))
+                    .unwrap_or_default();
                 let i = resolve_node(&nodes, &r)?;
-                let mut params = get(&nodes[i], "parameters").and_then(Value::as_object).cloned().unwrap_or_default();
-                for (k, v) in get(op, "parameters").and_then(Value::as_object).into_iter().flatten() {
+                let mut params = get(&nodes[i], "parameters")
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
+                for (k, v) in get(op, "parameters")
+                    .and_then(Value::as_object)
+                    .into_iter()
+                    .flatten()
+                {
                     params.insert(k.clone(), v.clone());
                 }
-                nodes[i].as_object_mut().unwrap().insert("parameters".into(), Value::Object(params));
+                nodes[i]
+                    .as_object_mut()
+                    .unwrap()
+                    .insert("parameters".into(), Value::Object(params));
             }
             "rename_node" => {
-                let r = s(op, "id").or_else(|| get(op, "current_name").and_then(Value::as_str).map(str::to_string)).unwrap_or_default();
+                let r = s(op, "id")
+                    .or_else(|| {
+                        get(op, "current_name")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                    })
+                    .unwrap_or_default();
                 let i = resolve_node(&nodes, &r)?;
                 let new = get(op, "name").cloned().unwrap_or(Value::Null);
-                if nodes.iter().enumerate().any(|(j, n)| j != i && get(n, "name") == Some(&new)) {
+                if nodes
+                    .iter()
+                    .enumerate()
+                    .any(|(j, n)| j != i && get(n, "name") == Some(&new))
+                {
                     anyhow::bail!("Workflow node name already exists: '{}'", js_string(&new));
                 }
                 let old = get(&nodes[i], "name").cloned().unwrap_or(Value::Null);
-                nodes[i].as_object_mut().unwrap().insert("name".into(), new.clone());
+                nodes[i]
+                    .as_object_mut()
+                    .unwrap()
+                    .insert("name".into(), new.clone());
                 for e in flat.iter_mut() {
                     if e["from"] == old {
                         e["from"] = new.clone();
@@ -650,32 +915,72 @@ fn apply_operations(source_nodes: &Value, source_conns: &Value, ops: &[Value]) -
                 }
             }
             "remove_node" => {
-                let r = s(op, "id").or_else(|| get(op, "name").and_then(Value::as_str).map(str::to_string)).unwrap_or_default();
+                let r = s(op, "id")
+                    .or_else(|| get(op, "name").and_then(Value::as_str).map(str::to_string))
+                    .unwrap_or_default();
                 let i = resolve_node(&nodes, &r)?;
                 let n = nodes.remove(i);
                 let name = get(&n, "name").cloned().unwrap_or(Value::Null);
                 flat.retain(|e| e["from"] != name && e["to"] != name);
             }
             "add_connection" => {
-                let from = get(&nodes[resolve_node(&nodes, get(op, "from").and_then(Value::as_str).unwrap_or_default())?], "name").cloned();
-                let to = get(&nodes[resolve_node(&nodes, get(op, "to").and_then(Value::as_str).unwrap_or_default())?], "name").cloned();
+                let from = get(
+                    &nodes[resolve_node(
+                        &nodes,
+                        get(op, "from").and_then(Value::as_str).unwrap_or_default(),
+                    )?],
+                    "name",
+                )
+                .cloned();
+                let to = get(
+                    &nodes[resolve_node(
+                        &nodes,
+                        get(op, "to").and_then(Value::as_str).unwrap_or_default(),
+                    )?],
+                    "name",
+                )
+                .cloned();
                 let mut e = Map::new();
                 insert_some(&mut e, "from", from);
                 insert_some(&mut e, "to", to);
                 e.insert("type".into(), coal_or(&[get(op, "type")], json!("main")));
-                e.insert("output_index".into(), coal_or(&[get(op, "output_index")], json!(0)));
-                e.insert("input_index".into(), coal_or(&[get(op, "input_index")], json!(0)));
+                e.insert(
+                    "output_index".into(),
+                    coal_or(&[get(op, "output_index")], json!(0)),
+                );
+                e.insert(
+                    "input_index".into(),
+                    coal_or(&[get(op, "input_index")], json!(0)),
+                );
                 flat.push(Value::Object(e));
             }
             "remove_connection" => {
-                let from = get(&nodes[resolve_node(&nodes, get(op, "from").and_then(Value::as_str).unwrap_or_default())?], "name").cloned();
-                let to = get(&nodes[resolve_node(&nodes, get(op, "to").and_then(Value::as_str).unwrap_or_default())?], "name").cloned();
+                let from = get(
+                    &nodes[resolve_node(
+                        &nodes,
+                        get(op, "from").and_then(Value::as_str).unwrap_or_default(),
+                    )?],
+                    "name",
+                )
+                .cloned();
+                let to = get(
+                    &nodes[resolve_node(
+                        &nodes,
+                        get(op, "to").and_then(Value::as_str).unwrap_or_default(),
+                    )?],
+                    "name",
+                )
+                .cloned();
                 flat.retain(|e| {
                     !(e.get("from") == from.as_ref()
                         && e.get("to") == to.as_ref()
                         && get(op, "type").is_none_or(|t| e.get("type") == Some(t))
-                        && get(op, "output_index").is_none_or(|t| e.get("output_index").and_then(Value::as_f64) == t.as_f64())
-                        && get(op, "input_index").is_none_or(|t| e.get("input_index").and_then(Value::as_f64) == t.as_f64()))
+                        && get(op, "output_index").is_none_or(|t| {
+                            e.get("output_index").and_then(Value::as_f64) == t.as_f64()
+                        })
+                        && get(op, "input_index").is_none_or(|t| {
+                            e.get("input_index").and_then(Value::as_f64) == t.as_f64()
+                        }))
                 });
             }
             _ => {}
@@ -727,13 +1032,24 @@ wf_tool!(update_workflow, "update workflow", |ctx, a| {
         let cur = coal_or(&[get(&raw, "workflow")], raw.clone());
         if let Some(ops) = a.array("operations") {
             let ops: Vec<Value> = ops.iter().map(parse_operation).collect();
-            let (n, c) = apply_operations(&coal_or(&[get(&cur, "nodes")], json!([])), &coal_or(&[get(&cur, "connections")], json!({})), &ops)?;
+            let (n, c) = apply_operations(
+                &coal_or(&[get(&cur, "nodes")], json!([])),
+                &coal_or(&[get(&cur, "connections")], json!({})),
+                &ops,
+            )?;
             nodes = Some(n);
             conns = Some(c);
         }
     }
     let mut meta = Map::new();
-    for k in ["name", "tags", "timezone", "error_workflow_id", "static_data", "autosaved"] {
+    for k in [
+        "name",
+        "tags",
+        "timezone",
+        "error_workflow_id",
+        "static_data",
+        "autosaved",
+    ] {
         insert_some(&mut meta, k, a.raw(k).cloned());
     }
     if let (Some(n), Some(c)) = (nodes, conns) {
@@ -743,16 +1059,32 @@ wf_tool!(update_workflow, "update workflow", |ctx, a| {
     let mut response: Option<Value> = None;
     if !meta.is_empty() {
         rate_limit("workflow", 1000).await;
-        response = Some(client.put(&format!("{BASE}/workflows/{id}.json"), json!({ "workflow": meta })).await?);
+        response = Some(
+            client
+                .put(
+                    &format!("{BASE}/workflows/{id}.json"),
+                    json!({ "workflow": meta }),
+                )
+                .await?,
+        );
     }
     if let Some(p) = a.get("published") {
         rate_limit("workflow", 1000).await;
         let mut publish = Map::new();
         publish.insert("published".into(), p.clone());
         insert_some(&mut publish, "name", a.get("name").cloned());
-        response = Some(client.put(&format!("{BASE}/workflows/{id}.json"), json!({ "workflow": publish })).await?);
+        response = Some(
+            client
+                .put(
+                    &format!("{BASE}/workflows/{id}.json"),
+                    json!({ "workflow": publish }),
+                )
+                .await?,
+        );
     }
-    let resp = response.filter(|r| !r.is_null()).unwrap_or_else(|| json!({ "id": a.get("id").cloned().unwrap_or(Value::Null) }));
+    let resp = response
+        .filter(|r| !r.is_null())
+        .unwrap_or_else(|| json!({ "id": a.get("id").cloned().unwrap_or(Value::Null) }));
     Ok(json_response(shape_workflow(&resp)))
 });
 
@@ -762,8 +1094,12 @@ wf_tool!(delete_workflow, "delete workflow", |ctx, a| {
     }
     rate_limit("workflow", 1000).await;
     let (_, client) = ctx.site.ensure_selected()?;
-    client.delete(&format!("{BASE}/workflows/{}.json", id_text(a, "id")), None).await?;
-    Ok(json_response(json!({ "deleted": true, "id": a.get("id").cloned().unwrap_or(Value::Null) })))
+    client
+        .delete(&format!("{BASE}/workflows/{}.json", id_text(a, "id")), None)
+        .await?;
+    Ok(json_response(
+        json!({ "deleted": true, "id": a.get("id").cloned().unwrap_or(Value::Null) }),
+    ))
 });
 
 wf_tool!(discard_draft, "discard workflow draft", |ctx, a| {
@@ -772,7 +1108,14 @@ wf_tool!(discard_draft, "discard workflow draft", |ctx, a| {
     }
     rate_limit("workflow", 1000).await;
     let (_, client) = ctx.site.ensure_selected()?;
-    Ok(json_response(client.post(&format!("{BASE}/workflows/{}/discard-draft.json", id_text(a, "id")), json!({})).await?))
+    Ok(json_response(
+        client
+            .post(
+                &format!("{BASE}/workflows/{}/discard-draft.json", id_text(a, "id")),
+                json!({}),
+            )
+            .await?,
+    ))
 });
 
 wf_tool!(restore_version, "restore workflow version", |ctx, a| {
@@ -781,7 +1124,11 @@ wf_tool!(restore_version, "restore workflow version", |ctx, a| {
     }
     rate_limit("workflow", 1000).await;
     let (_, client) = ctx.site.ensure_selected()?;
-    let path = format!("{BASE}/workflows/{}/versions/{}/restore.json", id_text(a, "workflow_id"), id_text(a, "version_id"));
+    let path = format!(
+        "{BASE}/workflows/{}/versions/{}/restore.json",
+        id_text(a, "workflow_id"),
+        id_text(a, "version_id")
+    );
     Ok(json_response(client.post(&path, json!({})).await?))
 });
 
@@ -792,7 +1139,11 @@ wf_tool!(run_workflow, "run workflow", |ctx, a| {
     rate_limit("workflow", 1000).await;
     let (_, client) = ctx.site.ensure_selected()?;
     let body = shape_ordered("discourse_run_workflow", a, &[]);
-    Ok(json_response(execution_result(&client.post(&format!("{BASE}/executions.json"), Value::Object(body)).await?)))
+    Ok(json_response(execution_result(
+        &client
+            .post(&format!("{BASE}/executions.json"), Value::Object(body))
+            .await?,
+    )))
 });
 
 wf_tool!(run_workflow_step, "run workflow step", |ctx, a| {
@@ -802,7 +1153,11 @@ wf_tool!(run_workflow_step, "run workflow step", |ctx, a| {
     rate_limit("workflow", 1000).await;
     let (_, client) = ctx.site.ensure_selected()?;
     let body = shape_ordered("discourse_run_workflow_step", a, &[]);
-    Ok(json_response(execution_result(&client.post(&format!("{BASE}/step-executions.json"), Value::Object(body)).await?)))
+    Ok(json_response(execution_result(
+        &client
+            .post(&format!("{BASE}/step-executions.json"), Value::Object(body))
+            .await?,
+    )))
 });
 
 wf_tool!(update_pin_data, "update workflow pin data", |ctx, a| {
@@ -812,22 +1167,51 @@ wf_tool!(update_pin_data, "update workflow pin data", |ctx, a| {
     rate_limit("workflow", 1000).await;
     let (_, client) = ctx.site.ensure_selected()?;
     let mut body = Map::new();
-    body.insert("node_name".into(), a.get("node_name").cloned().unwrap_or(Value::Null));
-    let items = a.get("items").map(|its| Value::Array(arr(Some(its)).iter().map(|i| json!({ "json": i.get("json").cloned().unwrap_or(json!({})) })).collect()));
+    body.insert(
+        "node_name".into(),
+        a.get("node_name").cloned().unwrap_or(Value::Null),
+    );
+    let items = a.get("items").map(|its| {
+        Value::Array(
+            arr(Some(its))
+                .iter()
+                .map(|i| json!({ "json": i.get("json").cloned().unwrap_or(json!({})) }))
+                .collect(),
+        )
+    });
     let pinned = items.is_some();
     insert_some(&mut body, "items", items);
-    client.put(&format!("{BASE}/workflows/{}/pin-data.json", id_text(a, "workflow_id")), Value::Object(body)).await?;
-    Ok(json_response(json!({ "ok": true, "node_name": a.get("node_name").cloned().unwrap_or(Value::Null), "pinned": pinned })))
+    client
+        .put(
+            &format!(
+                "{BASE}/workflows/{}/pin-data.json",
+                id_text(a, "workflow_id")
+            ),
+            Value::Object(body),
+        )
+        .await?;
+    Ok(json_response(
+        json!({ "ok": true, "node_name": a.get("node_name").cloned().unwrap_or(Value::Null), "pinned": pinned }),
+    ))
 });
 
 /// Union refinements on operations[] that JSON Schema cannot express.
 pub fn refine_operations(a: &Args) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for (i, op) in a.array("operations").into_iter().flatten().enumerate() {
-        let has = |k: &str| get(op, k).and_then(Value::as_str).is_some_and(|s| !s.is_empty());
+        let has = |k: &str| {
+            get(op, k)
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.is_empty())
+        };
         match get(op, "op").and_then(Value::as_str).unwrap_or_default() {
-            "update_node_parameters" | "remove_node" if !has("id") && !has("name") => out.push((format!("operations[{i}]"), "Provide id or name".into())),
-            "rename_node" if !has("id") && !has("current_name") => out.push((format!("operations[{i}]"), "Provide id or current_name".into())),
+            "update_node_parameters" | "remove_node" if !has("id") && !has("name") => {
+                out.push((format!("operations[{i}]"), "Provide id or name".into()))
+            }
+            "rename_node" if !has("id") && !has("current_name") => out.push((
+                format!("operations[{i}]"),
+                "Provide id or current_name".into(),
+            )),
             _ => {}
         }
     }

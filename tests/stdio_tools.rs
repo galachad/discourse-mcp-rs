@@ -30,7 +30,11 @@ async fn tool_counts_follow_toolsets_and_write_gating() {
     assert_eq!(count(&none, &[]), 16, "default read-only");
     assert_eq!(count(&none, &["--allow_writes"]), 32, "default with writes");
     assert_eq!(count(&none, &["--toolsets", "all"]), 68, "all read-only");
-    assert_eq!(count(&none, &["--toolsets", "all", "--allow_writes"]), 143, "all with writes");
+    assert_eq!(
+        count(&none, &["--toolsets", "all", "--allow_writes"]),
+        143,
+        "all with writes"
+    );
     // Tethered with --site: discourse_select_site is hidden.
     assert_eq!(count(&base, &[]), 15);
     assert_eq!(count(&base, &["--toolsets", "all", "--allow_writes"]), 142);
@@ -38,7 +42,10 @@ async fn tool_counts_follow_toolsets_and_write_gating() {
     let args = with(&base, &[]);
     let names = Client::start(&refs(&args)).tool_names();
     assert!(names.contains(&"discourse_search".to_string()));
-    assert!(!names.contains(&"discourse_create_post".to_string()), "writes must be hidden by default");
+    assert!(
+        !names.contains(&"discourse_create_post".to_string()),
+        "writes must be hidden by default"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -57,8 +64,14 @@ async fn search_sends_api_key_headers_and_projects_results() {
         .await;
     let args = api_key_args(&site.uri());
     let mut c = Client::start(&refs(&args));
-    let out = c.call_json("discourse_search", json!({ "query": "rust", "max_results": 1 }));
-    assert_eq!(out, json!({ "results": [{ "id": 1, "slug": "a", "title": "A" }], "meta": { "total": 1, "has_more": true } }));
+    let out = c.call_json(
+        "discourse_search",
+        json!({ "query": "rust", "max_results": 1 }),
+    );
+    assert_eq!(
+        out,
+        json!({ "results": [{ "id": 1, "slug": "a", "title": "A" }], "meta": { "total": 1, "has_more": true } })
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -73,8 +86,16 @@ async fn user_api_key_auth_headers() {
         .mount(&site)
         .await;
     let uri = site.uri();
-    let pairs = json!([{ "site": uri, "user_api_key": "UK", "user_api_client_id": "CID" }]).to_string();
-    let mut c = Client::start(&["--site", &uri, "--log_level", "silent", "--auth_pairs", &pairs]);
+    let pairs =
+        json!([{ "site": uri, "user_api_key": "UK", "user_api_client_id": "CID" }]).to_string();
+    let mut c = Client::start(&[
+        "--site",
+        &uri,
+        "--log_level",
+        "silent",
+        "--auth_pairs",
+        &pairs,
+    ]);
     let out = c.call_json("discourse_search", json!({ "query": "x" }));
     assert_eq!(out["meta"]["total"], json!(0));
 }
@@ -112,14 +133,23 @@ async fn create_post_requires_writes_and_posts_body() {
     let site = discourse().await;
     Mock::given(method("POST"))
         .and(path("/posts.json"))
-        .and(body_partial_json(json!({ "topic_id": 5, "raw": "Hello from the Rust port" })))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": 99, "topic_id": 5, "post_number": 2, "topic_slug": "t" })))
+        .and(body_partial_json(
+            json!({ "topic_id": 5, "raw": "Hello from the Rust port" }),
+        ))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(
+                json!({ "id": 99, "topic_id": 5, "post_number": 2, "topic_slug": "t" }),
+            ),
+        )
         .expect(1)
         .mount(&site)
         .await;
     let args = with(&api_key_args(&site.uri()), &["--allow_writes"]);
     let mut c = Client::start(&refs(&args));
-    let (err, text) = c.call("discourse_create_post", json!({ "topic_id": 5, "raw": "Hello from the Rust port" }));
+    let (err, text) = c.call(
+        "discourse_create_post",
+        json!({ "topic_id": 5, "raw": "Hello from the Rust port" }),
+    );
     assert!(!err, "{text}");
     assert!(text.contains("99") || text.contains("post"), "{text}");
 }
@@ -139,7 +169,12 @@ async fn resources_and_prompts_are_listed() {
     let args = api_key_args(&site.uri());
     let mut c = Client::start(&refs(&args));
     let r = c.request("resources/templates/list", json!({}));
-    assert!(r["result"]["resourceTemplates"].as_array().is_some_and(|a| !a.is_empty()), "{r}");
+    assert!(
+        r["result"]["resourceTemplates"]
+            .as_array()
+            .is_some_and(|a| !a.is_empty()),
+        "{r}"
+    );
     let p = c.request("prompts/list", json!({}));
     assert!(p["result"]["prompts"].is_array(), "{p}");
 }

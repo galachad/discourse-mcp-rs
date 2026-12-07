@@ -48,7 +48,9 @@ pub async fn get_post_replies(ctx: &Ctx, a: &Args) -> R {
         })))
     }
     .await;
-    Ok(res.unwrap_or_else(|e| upstream_error(&format!("Failed to get replies for post {post_id}"), &e)))
+    Ok(res.unwrap_or_else(|e| {
+        upstream_error(&format!("Failed to get replies for post {post_id}"), &e)
+    }))
 }
 
 pub async fn list_latest_posts(ctx: &Ctx, a: &Args) -> R {
@@ -56,13 +58,28 @@ pub async fn list_latest_posts(ctx: &Ctx, a: &Args) -> R {
     let replies_only = a.flag("replies_only");
     let res: anyhow::Result<Out> = async {
         let (base, client) = ctx.site.ensure_selected()?;
-        let data = paced_get(&base, &client, &format!("/posts.json{}", query_string(&[("before", before.clone())]))).await?;
+        let data = paced_get(
+            &base,
+            &client,
+            &format!("/posts.json{}", query_string(&[("before", before.clone())])),
+        )
+        .await?;
         let upstream = arr(get(&data, "latest_posts"));
         let rows: Vec<&Value> = upstream
             .iter()
-            .filter(|p| !replies_only || coal(&[get(p, "post_number")]).and_then(|v| v.as_f64()).unwrap_or(1.0) > 1.0)
+            .filter(|p| {
+                !replies_only
+                    || coal(&[get(p, "post_number")])
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(1.0)
+                        > 1.0
+            })
             .collect();
-        let next = if upstream.is_empty() { Value::Null } else { nul(upstream.last().and_then(|p| get(p, "id"))) };
+        let next = if upstream.is_empty() {
+            Value::Null
+        } else {
+            nul(upstream.last().and_then(|p| get(p, "id")))
+        };
         Ok(json_response(json!({
             "posts": rows.iter().map(|p| project_post(p, ctx.max_read(), true)).collect::<Vec<_>>(),
             "meta": {
@@ -119,7 +136,12 @@ pub async fn get_topic_view_stats(ctx: &Ctx, a: &Args) -> R {
         })))
     }
     .await;
-    Ok(res.unwrap_or_else(|e| upstream_error(&format!("Failed to get view stats for topic {topic_id}"), &e)))
+    Ok(res.unwrap_or_else(|e| {
+        upstream_error(
+            &format!("Failed to get view stats for topic {topic_id}"),
+            &e,
+        )
+    }))
 }
 
 fn list_of<'a>(v: &'a Value, keys: &[&str]) -> &'a [Value] {
@@ -192,7 +214,11 @@ pub async fn get_user_summary(ctx: &Ctx, a: &Args) -> R {
         Ok(json_response(Value::Object(r)))
     }
     .await;
-    Ok(res.unwrap_or_else(|e| upstream_error(&format!("Failed to get summary for {username}"), &e)))
+    Ok(
+        res.unwrap_or_else(|e| {
+            upstream_error(&format!("Failed to get summary for {username}"), &e)
+        }),
+    )
 }
 
 pub async fn list_directory_items(ctx: &Ctx, a: &Args) -> R {
@@ -221,16 +247,30 @@ pub async fn list_directory_items(ctx: &Ctx, a: &Args) -> R {
         if let Some(u) = a.strings("exclude_usernames").filter(|v| !v.is_empty()) {
             q.set("exclude_usernames", u.join(","));
         }
-        let data = paced_get(&base, &client, &format!("/directory_items.json?{}", q.encode())).await?;
+        let data = paced_get(
+            &base,
+            &client,
+            &format!("/directory_items.json?{}", q.encode()),
+        )
+        .await?;
         let rows: Vec<Value> = arr(get(&data, "directory_items"))
             .iter()
             .map(|i| {
                 let user = get(i, "user").cloned().unwrap_or(Value::Null);
                 let mut m = Map::new();
-                m.insert("id".into(), coal_or(&[get(i, "id"), get(&user, "id")], Value::Null));
+                m.insert(
+                    "id".into(),
+                    coal_or(&[get(i, "id"), get(&user, "id")], Value::Null),
+                );
                 m.insert("user".into(), project_slim_user(&user));
                 for k in [
-                    "likes_received", "likes_given", "topics_entered", "days_visited", "posts_read", "topic_count", "post_count",
+                    "likes_received",
+                    "likes_given",
+                    "topics_entered",
+                    "days_visited",
+                    "posts_read",
+                    "topic_count",
+                    "post_count",
                     "time_read",
                 ] {
                     m.insert(k.into(), nul(get(i, k)));

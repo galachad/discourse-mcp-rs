@@ -13,16 +13,30 @@ pub fn transform_query(raw: &Value) -> Map<String, Value> {
     let mut m = Map::new();
     insert_some(&mut m, "id", get(raw, "id").cloned());
     m.insert("name".into(), or_else(get(raw, "name"), json!("")));
-    m.insert("description".into(), or_else(get(raw, "description"), Value::Null));
+    m.insert(
+        "description".into(),
+        or_else(get(raw, "description"), Value::Null),
+    );
     m.insert(
         "username".into(),
-        or([get(raw, "username"), path(raw, &["user", "username"]), Some(&Value::Null)]),
+        or([
+            get(raw, "username"),
+            path(raw, &["user", "username"]),
+            Some(&Value::Null),
+        ]),
     );
     m.insert(
         "group_ids".into(),
-        if is_array(get(raw, "group_ids")) { get(raw, "group_ids").cloned().unwrap() } else { json!([]) },
+        if is_array(get(raw, "group_ids")) {
+            get(raw, "group_ids").cloned().unwrap()
+        } else {
+            json!([])
+        },
     );
-    m.insert("last_run_at".into(), or_else(get(raw, "last_run_at"), Value::Null));
+    m.insert(
+        "last_run_at".into(),
+        or_else(get(raw, "last_run_at"), Value::Null),
+    );
     m
 }
 
@@ -61,14 +75,17 @@ where
     if rate {
         rate_limit("query", 1000).await;
     }
-    Ok(f.await.unwrap_or_else(|e| json_error(format!("{action}: {}", msg(&e)), None)))
+    Ok(f.await
+        .unwrap_or_else(|e| json_error(format!("{action}: {}", msg(&e)), None)))
 }
 
 pub async fn get_query(ctx: &Ctx, a: &Args) -> R {
     let id = a.i64("id").unwrap_or(0);
     guarded(ctx, "Failed to get query", false, async {
         let (_, client) = ctx.site.ensure_selected()?;
-        let data = client.get(&format!("/admin/plugins/explorer/queries/{id}.json")).await?;
+        let data = client
+            .get(&format!("/admin/plugins/explorer/queries/{id}.json"))
+            .await?;
         Ok(json_response(transform_query_detail(query_of(&data))))
     })
     .await
@@ -90,7 +107,12 @@ pub async fn run_query(ctx: &Ctx, a: &Args) -> R {
         if a.flag("explain") {
             payload.insert("explain".into(), json!(true));
         }
-        let data = client.post(&format!("/admin/plugins/explorer/queries/{id}/run.json"), Value::Object(payload)).await?;
+        let data = client
+            .post(
+                &format!("/admin/plugins/explorer/queries/{id}/run.json"),
+                Value::Object(payload),
+            )
+            .await?;
         let rows = get(&data, "rows");
         let rows_len = match rows {
             Some(Value::Array(r)) => Some(json!(r.len())),
@@ -98,13 +120,30 @@ pub async fn run_query(ctx: &Ctx, a: &Args) -> R {
             _ => None,
         };
         let mut m = Map::new();
-        m.insert("columns".into(), if is_array(get(&data, "columns")) { get(&data, "columns").cloned().unwrap() } else { json!([]) });
-        m.insert("rows".into(), if is_array(rows) { rows.cloned().unwrap() } else { json!([]) });
+        m.insert(
+            "columns".into(),
+            if is_array(get(&data, "columns")) {
+                get(&data, "columns").cloned().unwrap()
+            } else {
+                json!([])
+            },
+        );
+        m.insert(
+            "rows".into(),
+            if is_array(rows) {
+                rows.cloned().unwrap()
+            } else {
+                json!([])
+            },
+        );
         m.insert(
             "result_count".into(),
             coal_or(&[get(&data, "result_count"), rows_len.as_ref()], json!(0)),
         );
-        m.insert("duration_ms".into(), coal_or(&[get(&data, "duration")], json!(0)));
+        m.insert(
+            "duration_ms".into(),
+            coal_or(&[get(&data, "duration")], json!(0)),
+        );
         if truthy_opt(get(&data, "explain")) {
             m.insert("explain".into(), get(&data, "explain").cloned().unwrap());
         }
@@ -154,7 +193,12 @@ pub async fn update_query(ctx: &Ctx, a: &Args) -> R {
         if upd.is_empty() {
             return Ok(json_error("No fields to update", None));
         }
-        let data = client.put(&format!("/admin/plugins/explorer/queries/{id}.json"), json!({ "query": upd })).await?;
+        let data = client
+            .put(
+                &format!("/admin/plugins/explorer/queries/{id}.json"),
+                json!({ "query": upd }),
+            )
+            .await?;
         Ok(json_response(transform_query_detail(query_of(&data))))
     })
     .await
@@ -164,7 +208,9 @@ pub async fn delete_query(ctx: &Ctx, a: &Args) -> R {
     let id = a.i64("id").unwrap_or(0);
     guarded(ctx, "Failed to delete query", true, async {
         let (_, client) = ctx.site.ensure_selected()?;
-        client.delete(&format!("/admin/plugins/explorer/queries/{id}.json"), None).await?;
+        client
+            .delete(&format!("/admin/plugins/explorer/queries/{id}.json"), None)
+            .await?;
         Ok(json_response(json!({ "deleted": true, "id": id })))
     })
     .await

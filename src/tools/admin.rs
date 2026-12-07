@@ -21,7 +21,9 @@ static CREDENTIAL_NAME: LazyLock<Regex> = LazyLock::new(|| {
 static SETTING_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9_]+$").unwrap());
 
 fn setting_name(raw: &Value) -> String {
-    coal_nn(&[get(raw, "setting"), get(raw, "name")]).map(|v| js_string(&v)).unwrap_or_default()
+    coal_nn(&[get(raw, "setting"), get(raw, "name")])
+        .map(|v| js_string(&v))
+        .unwrap_or_default()
 }
 
 pub fn is_blocked_setting(def: &Value) -> bool {
@@ -51,12 +53,16 @@ fn js_number(s: &str) -> f64 {
         return 0.0;
     }
     if let Some(h) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
-        return i64::from_str_radix(h, 16).map(|v| v as f64).unwrap_or(f64::NAN);
+        return i64::from_str_radix(h, 16)
+            .map(|v| v as f64)
+            .unwrap_or(f64::NAN);
     }
     match t {
         "Infinity" | "+Infinity" => f64::INFINITY,
         "-Infinity" => f64::NEG_INFINITY,
-        _ if t.chars().all(|c| c.is_ascii_digit() || "+-.eE".contains(c)) => t.parse().unwrap_or(f64::NAN),
+        _ if t.chars().all(|c| c.is_ascii_digit() || "+-.eE".contains(c)) => {
+            t.parse().unwrap_or(f64::NAN)
+        }
         _ => f64::NAN,
     }
 }
@@ -67,8 +73,15 @@ fn fmt_num(v: &Value) -> String {
 
 pub fn validate_setting_value(def: &Value, value: &Value) -> Option<String> {
     let name = setting_name(def);
-    let ty = coal_nn(&[get(def, "type")]).map(|v| js_string(&v)).unwrap_or_else(|| "string".into()).to_lowercase();
-    let scalar = if value.is_array() { None } else { Some(js_string(value).trim().to_string()) };
+    let ty = coal_nn(&[get(def, "type")])
+        .map(|v| js_string(&v))
+        .unwrap_or_else(|| "string".into())
+        .to_lowercase();
+    let scalar = if value.is_array() {
+        None
+    } else {
+        Some(js_string(value).trim().to_string())
+    };
     let mut numeric: Option<f64> = None;
     if (ty == "bool" || ty == "boolean")
         && !value.is_boolean()
@@ -80,7 +93,9 @@ pub fn validate_setting_value(def: &Value, value: &Value) -> Option<String> {
     if ty == "int" || ty == "integer" {
         let int_re = Regex::new(r"^-?\d+$").unwrap();
         match value {
-            Value::Number(n) if n.as_f64().is_some_and(|f| f.fract() == 0.0) => numeric = n.as_f64(),
+            Value::Number(n) if n.as_f64().is_some_and(|f| f.fract() == 0.0) => {
+                numeric = n.as_f64()
+            }
             Value::String(s) if int_re.is_match(s.trim()) => numeric = Some(js_number(s)),
             _ => return Some(format!("{name} must be an integer")),
         }
@@ -115,7 +130,12 @@ pub fn validate_setting_value(def: &Value, value: &Value) -> Option<String> {
         if !valid.is_empty() {
             let allowed: std::collections::HashSet<String> = valid
                 .iter()
-                .map(|i| js_string(&coal_or(&[get(i, "value"), get(i, "id"), Some(i)], Value::Null)))
+                .map(|i| {
+                    js_string(&coal_or(
+                        &[get(i, "value"), get(i, "id"), Some(i)],
+                        Value::Null,
+                    ))
+                })
                 .collect();
             let submitted: Vec<Value> = match value {
                 Value::Array(a) => a.clone(),
@@ -124,7 +144,10 @@ pub fn validate_setting_value(def: &Value, value: &Value) -> Option<String> {
             for item in submitted {
                 let s = js_string(&item);
                 if !allowed.contains(&s) {
-                    return Some(format!("{name} contains unsupported value '{}'", slice_chars(&s, 100)));
+                    return Some(format!(
+                        "{name} contains unsupported value '{}'",
+                        slice_chars(&s, 100)
+                    ));
                 }
             }
         }
@@ -136,7 +159,8 @@ fn is_setting_overridden(raw: &Value) -> bool {
     match get(raw, "overridden") {
         Some(Value::Bool(b)) => *b,
         _ => {
-            js_string(&coal_or(&[get(raw, "value")], json!(""))) != js_string(&coal_or(&[get(raw, "default")], json!("")))
+            js_string(&coal_or(&[get(raw, "value")], json!("")))
+                != js_string(&coal_or(&[get(raw, "default")], json!("")))
         }
     }
 }
@@ -165,7 +189,12 @@ fn bounded_scalar(v: Option<&Value>) -> Value {
 
 fn limited_array(v: Option<&Value>, limit: usize) -> Value {
     match v {
-        Some(Value::Array(a)) => Value::Array(a.iter().take(limit).map(|x| bounded_scalar(Some(x))).collect()),
+        Some(Value::Array(a)) => Value::Array(
+            a.iter()
+                .take(limit)
+                .map(|x| bounded_scalar(Some(x)))
+                .collect(),
+        ),
         _ => Value::Null,
     }
 }
@@ -176,7 +205,9 @@ fn limited_record(v: Option<&Value>) -> Value {
             let mut m = Map::new();
             for (k, child) in o.iter().take(50) {
                 let val = match child {
-                    Value::Array(a) => Value::Array(a.iter().take(50).map(|x| bounded_scalar(Some(x))).collect()),
+                    Value::Array(a) => {
+                        Value::Array(a.iter().take(50).map(|x| bounded_scalar(Some(x))).collect())
+                    }
                     other => bounded_scalar(Some(other)),
                 };
                 m.insert(slice_chars(k, 200), val);
@@ -192,8 +223,17 @@ pub fn project_site_setting(raw: &Value, description_limit: usize) -> Value {
     let mut def = raw.as_object().cloned().unwrap_or_default();
     def.insert("setting".into(), json!(setting));
     let blocked = is_blocked_setting(&Value::Object(def));
-    let ty = coal_nn(&[get(raw, "type")]).map(|v| js_string(&v)).unwrap_or_else(|| "string".into()).to_lowercase();
-    let blocked_type = ["upload", "uploaded_image_list", "uploaded-image-list", "objects"].contains(&ty.as_str());
+    let ty = coal_nn(&[get(raw, "type")])
+        .map(|v| js_string(&v))
+        .unwrap_or_else(|| "string".into())
+        .to_lowercase();
+    let blocked_type = [
+        "upload",
+        "uploaded_image_list",
+        "uploaded-image-list",
+        "objects",
+    ]
+    .contains(&ty.as_str());
     let value = get(raw, "value");
     let rc = get(raw, "requires_confirmation");
     json!({
@@ -229,20 +269,41 @@ pub fn project_site_setting(raw: &Value, description_limit: usize) -> Value {
 
 // ---- list_categories ----
 
-fn check_int(v: &Value, path: &str, min: Option<(f64, bool)>, nullable: bool, issues: &mut Vec<(String, String)>) {
+fn check_int(
+    v: &Value,
+    path: &str,
+    min: Option<(f64, bool)>,
+    nullable: bool,
+    issues: &mut Vec<(String, String)>,
+) {
     match v {
         Value::Null if nullable => {}
         Value::Number(n) => {
             let f = n.as_f64().unwrap_or(0.0);
             if f.fract() != 0.0 {
-                issues.push((path.into(), "Invalid input: expected int, received number".into()));
+                issues.push((
+                    path.into(),
+                    "Invalid input: expected int, received number".into(),
+                ));
             } else if let Some((m, inclusive)) = min {
                 if (inclusive && f < m) || (!inclusive && f <= m) {
-                    issues.push((path.into(), format!("Too small: expected number to be {}{m}", if inclusive { ">=" } else { ">" })));
+                    issues.push((
+                        path.into(),
+                        format!(
+                            "Too small: expected number to be {}{m}",
+                            if inclusive { ">=" } else { ">" }
+                        ),
+                    ));
                 }
             }
         }
-        other => issues.push((path.into(), format!("Invalid input: expected number, received {}", type_of(other)))),
+        other => issues.push((
+            path.into(),
+            format!(
+                "Invalid input: expected number, received {}",
+                type_of(other)
+            ),
+        )),
     }
 }
 
@@ -263,16 +324,52 @@ pub fn validate_category_records(cats: &[Value]) -> Vec<(String, String)> {
     for (i, c) in cats.iter().enumerate() {
         let p = |k: &str| format!("categories.{i}.{k}");
         check_int(&c["pid"], &p("pid"), Some((0.0, false)), true, &mut issues);
-        check_int(&c["parent_category_id"], &p("parent_category_id"), Some((0.0, false)), true, &mut issues);
+        check_int(
+            &c["parent_category_id"],
+            &p("parent_category_id"),
+            Some((0.0, false)),
+            true,
+            &mut issues,
+        );
         if !c["read_restricted"].is_boolean() {
-            issues.push((p("read_restricted"), format!("Invalid input: expected boolean, received {}", type_of(&c["read_restricted"]))));
+            issues.push((
+                p("read_restricted"),
+                format!(
+                    "Invalid input: expected boolean, received {}",
+                    type_of(&c["read_restricted"])
+                ),
+            ));
         }
-        check_int(&c["topic_count"], &p("topic_count"), Some((0.0, true)), false, &mut issues);
-        check_int(&c["post_count"], &p("post_count"), Some((0.0, true)), false, &mut issues);
+        check_int(
+            &c["topic_count"],
+            &p("topic_count"),
+            Some((0.0, true)),
+            false,
+            &mut issues,
+        );
+        check_int(
+            &c["post_count"],
+            &p("post_count"),
+            Some((0.0, true)),
+            false,
+            &mut issues,
+        );
         if let Some(Value::Array(perms)) = c.get("perms") {
             for (j, perm) in perms.iter().enumerate() {
-                check_int(&perm["gid"], &format!("categories.{i}.perms.{j}.gid"), Some((0.0, true)), false, &mut issues);
-                check_int(&perm["perm"], &format!("categories.{i}.perms.{j}.perm"), None, false, &mut issues);
+                check_int(
+                    &perm["gid"],
+                    &format!("categories.{i}.perms.{j}.gid"),
+                    Some((0.0, true)),
+                    false,
+                    &mut issues,
+                );
+                check_int(
+                    &perm["perm"],
+                    &format!("categories.{i}.perms.{j}.perm"),
+                    None,
+                    false,
+                    &mut issues,
+                );
             }
         }
     }
@@ -292,7 +389,11 @@ pub async fn list_categories(ctx: &Ctx, a: &Args) -> R {
         let authenticated = ctx.site.auth_type(None) != "none";
         let result = fetch_all_categories(&client, authenticated, a.str("term"), &opts).await?;
         if result.meta.get("truncated_reason").and_then(Value::as_str) == Some("upstream_error")
-            && result.meta.get("error").and_then(Value::as_str).is_some_and(|e| e.starts_with("Malformed"))
+            && result
+                .meta
+                .get("error")
+                .and_then(Value::as_str)
+                .is_some_and(|e| e.starts_with("Malformed"))
         {
             return Ok(json_error(
                 "Failed to list categories: malformed upstream category record",
@@ -303,7 +404,9 @@ pub async fn list_categories(ctx: &Ctx, a: &Args) -> R {
         if !issues.is_empty() {
             return Ok(validation_issues(issues));
         }
-        Ok(structured_response(json!({ "categories": result.categories, "meta": result.meta })))
+        Ok(structured_response(
+            json!({ "categories": result.categories, "meta": result.meta }),
+        ))
     }
     .await;
     Ok(res.unwrap_or_else(|e| upstream_error("Failed to list categories", &e)))
@@ -363,13 +466,21 @@ pub async fn manage_user_activation(ctx: &Ctx, a: &Args) -> R {
     if let Some(e) = require_admin(&ctx.site) {
         return Ok(e);
     }
-    let actions: Vec<String> =
-        if action == "activate_and_approve" { vec!["activate".into(), "approve".into()] } else { vec![action.clone()] };
+    let actions: Vec<String> = if action == "activate_and_approve" {
+        vec!["activate".into(), "approve".into()]
+    } else {
+        vec![action.clone()]
+    };
     let res: anyhow::Result<()> = async {
         let (base, client) = ctx.site.ensure_selected()?;
         with_rate_limit(&format!("administration:{base}"), 1000, async {
             for op in &actions {
-                client.put(&format!("/admin/users/{}/{op}.json", encode_component(&username)), json!({})).await?;
+                client
+                    .put(
+                        &format!("/admin/users/{}/{op}.json", encode_component(&username)),
+                        json!({}),
+                    )
+                    .await?;
             }
             anyhow::Ok(())
         })
@@ -377,13 +488,21 @@ pub async fn manage_user_activation(ctx: &Ctx, a: &Args) -> R {
     }
     .await;
     Ok(match res {
-        Ok(()) => json_response(json!({ "username": username, "requested_action": action, "completed_actions": actions, "success": true })),
-        Err(e) => mutation_error(&format!("Failed to {} user {username}", action.replace('_', " ")), &e),
+        Ok(()) => json_response(
+            json!({ "username": username, "requested_action": action, "completed_actions": actions, "success": true }),
+        ),
+        Err(e) => mutation_error(
+            &format!("Failed to {} user {username}", action.replace('_', " ")),
+            &e,
+        ),
     })
 }
 
 fn exact_setting(data: &Value, name: &str) -> Option<Value> {
-    let m = arr(get(data, "site_settings")).iter().filter(|s| setting_name(s) == name).next_back()?;
+    let m = arr(get(data, "site_settings"))
+        .iter()
+        .filter(|s| setting_name(s) == name)
+        .next_back()?;
     let mut o = m.as_object().cloned().unwrap_or_default();
     o.insert("setting".into(), json!(name));
     Some(Value::Object(o))

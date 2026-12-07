@@ -2,6 +2,15 @@
 name = "discourse-mcp"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
+description = "Rust port of the Discourse MCP server (@discourse/mcp): Discourse forums as Model Context Protocol tools over stdio or loopback HTTP."
+license = "MIT"
+authors = ["galachad", "Discourse (original TypeScript implementation)"]
+repository = "https://github.com/galachad/discourse-mcp-rs"
+homepage = "https://github.com/galachad/discourse-mcp-rs"
+readme = "README.md"
+keywords = ["discourse", "mcp", "model-context-protocol", "llm", "forum"]
+categories = ["command-line-utilities", "web-programming"]
 
 [dependencies]
 anyhow = "1.0.105"
@@ -10,27 +19,28 @@ base64 = "0.23.1"
 chrono = { version = "0.4.45", features = ["serde"] }
 clap = { version = "4.6.10", features = ["derive", "wrap_help"] }
 dirs = "6"
-futures = "0.3.34"
 hyper = "1"
 jsonschema = { version = "0.64", default-features = false }
-mime_guess = "2.0.5"
 percent-encoding = "2.3.2"
 rand = "0.10.4"
 rand_core = { version = "0.6", features = ["getrandom"] }
 regex = "1.13.2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "multipart", "http2"] }
 rmcp = { version = "3.12.1", features = ["server", "transport-io", "transport-streamable-http-server"] }
-rsa = { version = "0.9", features = ["sha2"] }
+rsa = "0.9"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 sha1 = "0.10"
 sha2 = "0.11.3"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "io-std", "time", "sync", "signal", "net", "fs"] }
-tokio-util = "0.7.20"
 tower = { version = "0.5", features = ["util"] }
-tracing = "0.1.44"
 url = "2.5.9"
 
 [dev-dependencies]
 tempfile = "3.27.0"
 wiremock = "0.6.5"
+
+[profile.release]
+lto = true
+strip = true
+codegen-units = 1

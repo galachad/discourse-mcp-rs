@@ -44,22 +44,32 @@ pub fn ai_admin_error(action: &str, e: &anyhow::Error) -> Out {
                 Value::Array(items) => items.iter().map(detail_text).collect::<Vec<_>>().join("; "),
                 other => detail_text(other),
             };
-            return json_error(format!("Failed to {action}: {message}"), Some(json!({ "status": h.status })));
+            return json_error(
+                format!("Failed to {action}: {message}"),
+                Some(json!({ "status": h.status })),
+            );
         }
         if h.status == 401 || h.status == 403 {
             return json_error(
-                format!("Failed to {action}: selected credentials are not authorized for this admin operation"),
+                format!(
+                    "Failed to {action}: selected credentials are not authorized for this admin operation"
+                ),
                 Some(json!({ "status": h.status })),
             );
         }
         if h.status == 404 {
             return json_error(
-                format!("Failed to {action}: item not found, Discourse AI is unavailable, or the API key is not authorized"),
+                format!(
+                    "Failed to {action}: item not found, Discourse AI is unavailable, or the API key is not authorized"
+                ),
                 Some(json!({ "status": 404 })),
             );
         }
         if h.status == 429 {
-            return json_error(format!("Failed to {action}: rate limited; retry later"), Some(json!({ "status": 429 })));
+            return json_error(
+                format!("Failed to {action}: rate limited; retry later"),
+                Some(json!({ "status": 429 })),
+            );
         }
     }
     json_error(format!("Failed to {action}: {}", msg(e)), None)
@@ -69,7 +79,10 @@ pub fn strip_secret_bindings(v: &Value) -> Value {
     match v {
         Value::Array(items) => Value::Array(items.iter().map(strip_secret_bindings).collect()),
         Value::Object(m) => Value::Object(
-            m.iter().filter(|(k, _)| k.as_str() != "secret_bindings").map(|(k, v)| (k.clone(), strip_secret_bindings(v))).collect(),
+            m.iter()
+                .filter(|(k, _)| k.as_str() != "secret_bindings")
+                .map(|(k, v)| (k.clone(), strip_secret_bindings(v)))
+                .collect(),
         ),
         other => other.clone(),
     }
@@ -133,25 +146,51 @@ pub fn slim_agent_index(raw: &Value) -> Value {
             let mut m = Map::new();
             insert_some(&mut m, "id", get(agent, "id").cloned());
             insert_some(&mut m, "name", get(agent, "name").cloned());
-            m.insert("description".into(), concise_text(get(agent, "description")));
+            m.insert(
+                "description".into(),
+                concise_text(get(agent, "description")),
+            );
             if matches!(get(agent, "description"), Some(Value::String(s)) if utf16_len(s) > 180) {
                 m.insert("description_truncated".into(), json!(true));
             }
             insert_some(&mut m, "enabled", get(agent, "enabled").cloned());
             insert_some(&mut m, "system", get(agent, "system").cloned());
             insert_some(&mut m, "priority", get(agent, "priority").cloned());
-            m.insert("default_llm_id".into(), coal_or(&[get(agent, "default_llm_id")], Value::Null));
+            m.insert(
+                "default_llm_id".into(),
+                coal_or(&[get(agent, "default_llm_id")], Value::Null),
+            );
             m.insert(
                 "user_id".into(),
-                coal_or(&[get(agent, "user_id"), get(agent, "user").and_then(|u| get(u, "id"))], Value::Null),
+                coal_or(
+                    &[
+                        get(agent, "user_id"),
+                        get(agent, "user").and_then(|u| get(u, "id")),
+                    ],
+                    Value::Null,
+                ),
             );
-            m.insert("allowed_group_ids".into(), arr_or_empty(get(agent, "allowed_group_ids")));
+            m.insert(
+                "allowed_group_ids".into(),
+                arr_or_empty(get(agent, "allowed_group_ids")),
+            );
             m.insert("tool_count".into(), json!(len_of(get(agent, "tools"))));
-            m.insert("mcp_server_count".into(), json!(len_of(get(agent, "mcp_server_ids"))));
-            m.insert("subagent_count".into(), json!(len_of(get(agent, "subagent_ids"))));
+            m.insert(
+                "mcp_server_count".into(),
+                json!(len_of(get(agent, "mcp_server_ids"))),
+            );
+            m.insert(
+                "subagent_count".into(),
+                json!(len_of(get(agent, "subagent_ids"))),
+            );
             m.insert(
                 "features".into(),
-                Value::Array(arr(get(agent, "features")).iter().map(|f| pick(f, &["id", "module_name", "name"])).collect()),
+                Value::Array(
+                    arr(get(agent, "features"))
+                        .iter()
+                        .map(|f| pick(f, &["id", "module_name", "name"]))
+                        .collect(),
+                ),
             );
             Value::Object(m)
         })
@@ -191,7 +230,11 @@ pub async fn list_agents(ctx: &Ctx, a: &Args) -> R {
     let res: anyhow::Result<Out> = async {
         let (_, client) = ctx.site.ensure_selected()?;
         let raw = client.get(&format!("{AI_AGENTS_BASE}.json")).await?;
-        Ok(json_response(if full { raw } else { slim_agent_index(&raw) }))
+        Ok(json_response(if full {
+            raw
+        } else {
+            slim_agent_index(&raw)
+        }))
     }
     .await;
     Ok(res.unwrap_or_else(|e| ai_admin_error("list AI agents", &e)))
@@ -203,7 +246,11 @@ pub async fn get_agent(ctx: &Ctx, a: &Args) -> R {
     }
     let res: anyhow::Result<Out> = async {
         let (_, client) = ctx.site.ensure_selected()?;
-        Ok(json_response(client.get(&format!("{AI_AGENTS_BASE}/{}/edit.json", id_str(a))).await?))
+        Ok(json_response(
+            client
+                .get(&format!("{AI_AGENTS_BASE}/{}/edit.json", id_str(a)))
+                .await?,
+        ))
     }
     .await;
     Ok(res.unwrap_or_else(|e| ai_admin_error("get AI agent", &e)))
@@ -217,7 +264,14 @@ pub async fn create_agent(ctx: &Ctx, a: &Args) -> R {
     let res: anyhow::Result<Out> = async {
         rate_limit("ai-agent-create", 1000).await;
         let (_, client) = ctx.site.ensure_selected()?;
-        Ok(json_response(client.post(&format!("{AI_AGENTS_BASE}.json"), json!({ "ai_agent": payload })).await?))
+        Ok(json_response(
+            client
+                .post(
+                    &format!("{AI_AGENTS_BASE}.json"),
+                    json!({ "ai_agent": payload }),
+                )
+                .await?,
+        ))
     }
     .await;
     Ok(res.unwrap_or_else(|e| ai_admin_error("create AI agent", &e)))
@@ -230,7 +284,10 @@ pub async fn update_agent(ctx: &Ctx, a: &Args) -> R {
     let id = id_str(a);
     let mut payload = shape_ordered("discourse_ai_update_agent", a, &["id"]);
     if payload.is_empty() {
-        return Ok(json_error("Provide at least one agent field to update", None));
+        return Ok(json_error(
+            "Provide at least one agent field to update",
+            None,
+        ));
     }
     let res: anyhow::Result<Out> = async {
         let (_, client) = ctx.site.ensure_selected()?;
@@ -285,8 +342,13 @@ pub async fn delete_agent(ctx: &Ctx, a: &Args) -> R {
     let res: anyhow::Result<Out> = async {
         rate_limit("ai-agent-delete", 1000).await;
         let (_, client) = ctx.site.ensure_selected()?;
-        client.delete(&format!("{AI_AGENTS_BASE}/{}.json", id_str(a)), None).await?;
-        Ok(json_response(delete_success("agent", a.get("id").unwrap_or(&Value::Null))))
+        client
+            .delete(&format!("{AI_AGENTS_BASE}/{}.json", id_str(a)), None)
+            .await?;
+        Ok(json_response(delete_success(
+            "agent",
+            a.get("id").unwrap_or(&Value::Null),
+        )))
     }
     .await;
     Ok(res.unwrap_or_else(|e| ai_admin_error("delete AI agent", &e)))
@@ -299,7 +361,14 @@ pub async fn create_agent_user(ctx: &Ctx, a: &Args) -> R {
     let res: anyhow::Result<Out> = async {
         rate_limit("ai-agent-user", 1000).await;
         let (_, client) = ctx.site.ensure_selected()?;
-        Ok(json_response(client.post(&format!("{AI_AGENTS_BASE}/{}/create-user.json", id_str(a)), json!({})).await?))
+        Ok(json_response(
+            client
+                .post(
+                    &format!("{AI_AGENTS_BASE}/{}/create-user.json", id_str(a)),
+                    json!({}),
+                )
+                .await?,
+        ))
     }
     .await;
     Ok(res.unwrap_or_else(|e| ai_admin_error("create AI agent user", &e)))
@@ -311,7 +380,9 @@ pub async fn export_agent(ctx: &Ctx, a: &Args) -> R {
     }
     let res: anyhow::Result<Out> = async {
         let (_, client) = ctx.site.ensure_selected()?;
-        let data = client.get(&format!("{AI_AGENTS_BASE}/{}/export.json", id_str(a))).await?;
+        let data = client
+            .get(&format!("{AI_AGENTS_BASE}/{}/export.json", id_str(a)))
+            .await?;
         Ok(json_response(strip_secret_bindings(&data)))
     }
     .await;
@@ -334,7 +405,14 @@ pub async fn import_agent(ctx: &Ctx, a: &Args) -> R {
         let (_, client) = ctx.site.ensure_selected()?;
         let mut body = into_map(a.get("bundle").cloned().unwrap_or(json!({})));
         body.insert("force".into(), json!(force));
-        Ok(json_response(client.post(&format!("{AI_AGENTS_BASE}/import.json"), Value::Object(body)).await?))
+        Ok(json_response(
+            client
+                .post(
+                    &format!("{AI_AGENTS_BASE}/import.json"),
+                    Value::Object(body),
+                )
+                .await?,
+        ))
     }
     .await;
     Ok(res.unwrap_or_else(|e| ai_admin_error("import AI agent", &e)))
@@ -358,7 +436,11 @@ async fn resolve_feature_module(client: &HttpClient, module_id: &Value) -> anyho
     let module = feature_modules(&index)
         .into_iter()
         .find(|m| js_string(&nul(get(m, "id"))) == wanted)
-        .ok_or_else(|| plain_error(format!("AI feature module '{wanted}' was not found or is not visible")))?;
+        .ok_or_else(|| {
+            plain_error(format!(
+                "AI feature module '{wanted}' was not found or is not visible"
+            ))
+        })?;
     match get(&module, "module_name") {
         Some(Value::String(s)) if MODULE_NAME.is_match(s) => Ok(module),
         _ => Err(plain_error("Feature module returned an unsafe module_name")),
@@ -378,15 +460,23 @@ impl FeatureConfig {
         m.insert("module".into(), self.module.clone());
         m.insert("area".into(), json!(self.area));
         m.insert("settings".into(), Value::Array(self.settings.clone()));
-        m.insert("blocked_settings".into(), Value::Array(self.blocked.clone()));
+        m.insert(
+            "blocked_settings".into(),
+            Value::Array(self.blocked.clone()),
+        );
         m
     }
     fn module_name(&self) -> String {
-        coal_nn(&[get(&self.module, "module_name")]).map(|v| js_string(&v)).unwrap_or_default()
+        coal_nn(&[get(&self.module, "module_name")])
+            .map(|v| js_string(&v))
+            .unwrap_or_default()
     }
 }
 
-async fn fetch_feature_config(client: &HttpClient, module_id: &Value) -> anyhow::Result<FeatureConfig> {
+async fn fetch_feature_config(
+    client: &HttpClient,
+    module_id: &Value,
+) -> anyhow::Result<FeatureConfig> {
     let module = resolve_feature_module(client, module_id).await?;
     let area = format!("ai-features/{}", js_string(&module["module_name"]));
     let mut q = Params::new();
@@ -403,12 +493,20 @@ async fn fetch_feature_config(client: &HttpClient, module_id: &Value) -> anyhow:
         .map(|s| {
             let mut m = Map::new();
             insert_some(&mut m, "setting", get(s, "setting").cloned());
-            m.insert("reason".into(), json!("Credential/secret settings are outside this tool's scope"));
+            m.insert(
+                "reason".into(),
+                json!("Credential/secret settings are outside this tool's scope"),
+            );
             Value::Object(m)
         })
         .collect();
     let settings = all.into_iter().filter(|s| !is_blocked_setting(s)).collect();
-    Ok(FeatureConfig { module: coal_or(&[Some(&detail)], module), area, settings, blocked })
+    Ok(FeatureConfig {
+        module: coal_or(&[Some(&detail)], module),
+        area,
+        settings,
+        blocked,
+    })
 }
 
 fn routing_guidance(name: &str) -> Option<&'static str> {
@@ -416,10 +514,12 @@ fn routing_guidance(name: &str) -> Option<&'static str> {
         "bot" => Some(
             "Bot agent membership is derived from agent mention/chat/PM permissions; change those with discourse_ai_update_agent. Other exact-area bot settings remain editable here.",
         ),
-        "spam" => Some("Spam configuration uses the dedicated Discourse AI spam API and is outside this toolset."),
-        "automation_reports" | "automation_triage" => {
-            Some("Automation assignments live in Discourse Automation records and are outside this toolset.")
-        }
+        "spam" => Some(
+            "Spam configuration uses the dedicated Discourse AI spam API and is outside this toolset.",
+        ),
+        "automation_reports" | "automation_triage" => Some(
+            "Automation assignments live in Discourse Automation records and are outside this toolset.",
+        ),
         _ => None,
     }
 }
@@ -431,7 +531,11 @@ fn scalar_string(v: &Value) -> String {
     }
 }
 
-fn build_bulk_update(config: &FeatureConfig, changes: &Map<String, Value>, original: Option<&Map<String, Value>>) -> anyhow::Result<Value> {
+fn build_bulk_update(
+    config: &FeatureConfig,
+    changes: &Map<String, Value>,
+    original: Option<&Map<String, Value>>,
+) -> anyhow::Result<Value> {
     let mut defs: Map<String, Value> = Map::new();
     for s in &config.settings {
         defs.insert(js_string(&nul(get(s, "setting"))), s.clone());
@@ -439,7 +543,10 @@ fn build_bulk_update(config: &FeatureConfig, changes: &Map<String, Value>, origi
     let mut settings = Map::new();
     for (name, value) in changes {
         let Some(def) = defs.get(name) else {
-            return Err(plain_error(format!("Setting '{name}' is not editable in exact area '{}'", config.area)));
+            return Err(plain_error(format!(
+                "Setting '{name}' is not editable in exact area '{}'",
+                config.area
+            )));
         };
         if let Some(v) = validate_setting_value(def, value) {
             return Err(plain_error(v));
@@ -457,7 +564,9 @@ fn build_bulk_update(config: &FeatureConfig, changes: &Map<String, Value>, origi
     if let Some(o) = original {
         for name in o.keys() {
             if !changes.contains_key(name) {
-                return Err(plain_error(format!("original_values contains '{name}', which is not being updated")));
+                return Err(plain_error(format!(
+                    "original_values contains '{name}', which is not being updated"
+                )));
             }
         }
     }
@@ -471,7 +580,9 @@ pub async fn list_features(ctx: &Ctx, _a: &Args) -> R {
     let res: anyhow::Result<Out> = async {
         let (_, client) = ctx.site.ensure_selected()?;
         let raw = client.get(&format!("{AI_FEATURES_BASE}.json")).await?;
-        Ok(json_response(json!({ "ai_features": feature_modules(&raw) })))
+        Ok(json_response(
+            json!({ "ai_features": feature_modules(&raw) }),
+        ))
     }
     .await;
     Ok(res.unwrap_or_else(|e| ai_admin_error("list AI features", &e)))
@@ -483,7 +594,8 @@ pub async fn get_feature_config(ctx: &Ctx, a: &Args) -> R {
     }
     let res: anyhow::Result<Out> = async {
         let (_, client) = ctx.site.ensure_selected()?;
-        let config = fetch_feature_config(&client, a.get("module_id").unwrap_or(&Value::Null)).await?;
+        let config =
+            fetch_feature_config(&client, a.get("module_id").unwrap_or(&Value::Null)).await?;
         let mut m = config.to_map();
         if let Some(g) = routing_guidance(&config.module_name()) {
             m.insert("routing_guidance".into(), json!(g));
@@ -504,19 +616,35 @@ pub async fn update_feature_config(ctx: &Ctx, a: &Args) -> R {
         let before = fetch_feature_config(&client, &module_id).await?;
         let name = before.module_name();
         if (name == "spam" || name.starts_with("automation_")) && before.settings.is_empty() {
-            return Err(plain_error(routing_guidance(&name).map(str::to_string).unwrap_or_else(|| {
-                format!("Module '{name}' exposes no editable settings in area '{}'.", before.area)
-            })));
+            return Err(plain_error(
+                routing_guidance(&name)
+                    .map(str::to_string)
+                    .unwrap_or_else(|| {
+                        format!(
+                            "Module '{name}' exposes no editable settings in area '{}'.",
+                            before.area
+                        )
+                    }),
+            ));
         }
-        let changes = a.get("settings").and_then(Value::as_object).cloned().unwrap_or_default();
+        let changes = a
+            .get("settings")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
         let original = a.get("original_values").and_then(Value::as_object);
         let body = build_bulk_update(&before, &changes, original)?;
         rate_limit("ai-feature-settings", 1000).await;
-        client.put("/admin/site_settings/bulk_update.json", body).await?;
+        client
+            .put("/admin/site_settings/bulk_update.json", body)
+            .await?;
         let refreshed = fetch_feature_config(&client, &module_id).await?;
         let mut m = Map::new();
         m.insert("success".into(), json!(true));
-        m.insert("updated_settings".into(), Value::Array(changes.keys().map(|k| json!(k)).collect()));
+        m.insert(
+            "updated_settings".into(),
+            Value::Array(changes.keys().map(|k| json!(k)).collect()),
+        );
         m.extend(refreshed.to_map());
         if let Some(g) = routing_guidance(&name) {
             m.insert("routing_guidance".into(), json!(g));

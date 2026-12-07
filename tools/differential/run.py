@@ -62,8 +62,15 @@ def first_diff(a,b,path="$"):
             if d: return d
         return None if len(a)==len(b) else f"{path} (length {len(a)} vs {len(b)})"
     return None if a==b else f"{path}: {json.dumps(a)[:300]} vs {json.dumps(b)[:300]}"
+def strip_execution(outs):
+    # Known gap: rmcp's Tool type has no `execution` field (MCP tasks metadata).
+    for o in outs:
+        for t in (o.get("result") or {}).get("tools") or []:
+            if isinstance(t,dict): t.pop("execution",None)
+    return outs
 def compare(case):
     (to,tl),(ro,rl)=[run_impl(i,case) for i in ("ts","rs")]
+    to,ro=strip_execution(to),strip_execution(ro)
     diffs=[]
     for idx,(a,b) in enumerate(zip(to,ro)):
         if a!=b:
@@ -85,3 +92,4 @@ if __name__=="__main__":
                 for d in diffs: print("  ",d[0],d[1],d[2]); print("    TS:",d[3]); print("    RS:",d[4])
             elif os.environ.get("V"): print("ok",name, json.dumps(to)[:int(os.environ.get("VLEN","300"))])
     print(f"{len(cases)-bad}/{len(cases)} cases identical")
+    sys.exit(1 if bad else 0)

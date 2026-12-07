@@ -15,7 +15,8 @@ type R = anyhow::Result<Out>;
 type Issues = Vec<(String, String)>;
 
 static EMAIL_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^[A-Za-z0-9_'+\-\.]*[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$").unwrap()
+    Regex::new(r"^[A-Za-z0-9_'+\-\.]*[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$")
+        .unwrap()
 });
 
 fn zod_email(s: &str) -> bool {
@@ -24,18 +25,29 @@ fn zod_email(s: &str) -> bool {
 }
 
 fn unsafe_recipient(s: &str) -> bool {
-    s.encode_utf16().any(|c| c == b',' as u16 || c <= 31 || (127..=159).contains(&c))
+    s.encode_utf16()
+        .any(|c| c == b',' as u16 || c <= 31 || (127..=159).contains(&c))
 }
 
 /// zod `recipientValue(label, allowAt)` (+ email pipe), returning the trimmed value.
-pub fn recipient(label: &str, allow_at: bool, email: bool, v: &str, path: &str, issues: &mut Issues) -> String {
+pub fn recipient(
+    label: &str,
+    allow_at: bool,
+    email: bool,
+    v: &str,
+    path: &str,
+    issues: &mut Issues,
+) -> String {
     let t = v.trim().to_string();
     let before = issues.len();
     if t.is_empty() {
         issues.push((path.into(), format!("{label} cannot be blank")));
     }
     if unsafe_recipient(&t) {
-        issues.push((path.into(), format!("{label} cannot contain commas or control characters")));
+        issues.push((
+            path.into(),
+            format!("{label} cannot contain commas or control characters"),
+        ));
     }
     if !allow_at && t.contains('@') {
         issues.push((path.into(), format!("{label} cannot contain @")));
@@ -46,17 +58,41 @@ pub fn recipient(label: &str, allow_at: bool, email: bool, v: &str, path: &str, 
     t
 }
 
-pub fn opt_recipient(a: &Args, key: &str, label: &str, allow_at: bool, email: bool, issues: &mut Issues) -> Option<String> {
-    a.str(key).map(|v| recipient(label, allow_at, email, v, key, issues))
+pub fn opt_recipient(
+    a: &Args,
+    key: &str,
+    label: &str,
+    allow_at: bool,
+    email: bool,
+    issues: &mut Issues,
+) -> Option<String> {
+    a.str(key)
+        .map(|v| recipient(label, allow_at, email, v, key, issues))
 }
 
-pub fn recipient_list(a: &Args, key: &str, label: &str, allow_at: bool, email: bool, issues: &mut Issues) -> Vec<String> {
+pub fn recipient_list(
+    a: &Args,
+    key: &str,
+    label: &str,
+    allow_at: bool,
+    email: bool,
+    issues: &mut Issues,
+) -> Vec<String> {
     a.array(key)
         .map(|items| {
             items
                 .iter()
                 .enumerate()
-                .map(|(i, v)| recipient(label, allow_at, email, v.as_str().unwrap_or_default(), &format!("{key}[{i}]"), issues))
+                .map(|(i, v)| {
+                    recipient(
+                        label,
+                        allow_at,
+                        email,
+                        v.as_str().unwrap_or_default(),
+                        &format!("{key}[{i}]"),
+                        issues,
+                    )
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -67,7 +103,10 @@ pub fn author_username(a: &Args, issues: &mut Issues) -> Option<String> {
     a.str("author_username").map(|v| {
         let t = v.trim().to_string();
         if t.is_empty() {
-            issues.push(("author_username".into(), "Too small: expected string to have >=1 characters".into()));
+            issues.push((
+                "author_username".into(),
+                "Too small: expected string to have >=1 characters".into(),
+            ));
         }
         t
     })
@@ -128,13 +167,34 @@ fn normalize_post_result(data: &Value, fallback_topic: Option<i64>) -> Map<Strin
     let mut m = Map::new();
     insert_some(&mut m, "id", get(&post, "id").cloned());
     let fb = fallback_topic.map(|t| json!(t));
-    insert_some(&mut m, "topic_id", coal(&[get(&post, "topic_id"), get(data, "topic_id"), fb.as_ref()]));
-    insert_some(&mut m, "post_number", coal(&[get(&post, "post_number"), get(data, "post_number")]));
+    insert_some(
+        &mut m,
+        "topic_id",
+        coal(&[get(&post, "topic_id"), get(data, "topic_id"), fb.as_ref()]),
+    );
+    insert_some(
+        &mut m,
+        "post_number",
+        coal(&[get(&post, "post_number"), get(data, "post_number")]),
+    );
     m.insert(
         "slug".into(),
-        coal_or(&[get(&post, "topic_slug"), get(data, "topic_slug"), get(data, "slug")], Value::Null),
+        coal_or(
+            &[
+                get(&post, "topic_slug"),
+                get(data, "topic_slug"),
+                get(data, "slug"),
+            ],
+            Value::Null,
+        ),
     );
-    m.insert("username".into(), coal_or(&[get(&post, "username"), get(data, "username")], Value::Null));
+    m.insert(
+        "username".into(),
+        coal_or(
+            &[get(&post, "username"), get(data, "username")],
+            Value::Null,
+        ),
+    );
     m
 }
 
@@ -164,7 +224,10 @@ pub async fn list(ctx: &Ctx, a: &Args) -> R {
     let page = a.i64("page").unwrap_or(0);
     let per_page = a.i64("per_page").unwrap_or(30);
     if group.is_some() && mailbox == "sent" {
-        return Ok(validation_error("mailbox", "Group private-message mailboxes do not support sent"));
+        return Ok(validation_error(
+            "mailbox",
+            "Group private-message mailboxes do not support sent",
+        ));
     }
     if let Some(e) = require_authenticated(&ctx.site) {
         return Ok(e);
@@ -178,15 +241,28 @@ pub async fn list(ctx: &Ctx, a: &Args) -> R {
         let user = encode_component(&username);
         let route = match &group {
             Some(g) => {
-                let suffix = if mailbox == "inbox" { String::new() } else { format!("/{mailbox}") };
-                format!("/topics/private-messages-group/{user}/{}{suffix}.json", encode_component(g))
+                let suffix = if mailbox == "inbox" {
+                    String::new()
+                } else {
+                    format!("/{mailbox}")
+                };
+                format!(
+                    "/topics/private-messages-group/{user}/{}{suffix}.json",
+                    encode_component(g)
+                )
             }
             None => {
-                let prefix = if mailbox == "inbox" { "private-messages".to_string() } else { format!("private-messages-{mailbox}") };
+                let prefix = if mailbox == "inbox" {
+                    "private-messages".to_string()
+                } else {
+                    format!("private-messages-{mailbox}")
+                };
                 format!("/topics/{prefix}/{user}.json")
             }
         };
-        let data = client.get(&format!("{route}?page={page}&per_page={per_page}")).await?;
+        let data = client
+            .get(&format!("{route}?page={page}&per_page={per_page}"))
+            .await?;
         let messages: Vec<Value> = arr(path(&data, &["topic_list", "topics"]))
             .iter()
             .map(|t| {
@@ -202,20 +278,44 @@ pub async fn list(ctx: &Ctx, a: &Args) -> R {
                     "slug".into(),
                     match get(t, "slug").filter(|s| truthy(s)) {
                         Some(s) => s.clone(),
-                        None => json!(coal_nn(&[get(t, "id")]).map(|v| js_string(&v)).unwrap_or_default()),
+                        None => json!(
+                            coal_nn(&[get(t, "id")])
+                                .map(|v| js_string(&v))
+                                .unwrap_or_default()
+                        ),
                     },
                 );
                 m.insert("title".into(), or_else(get(t, "title"), json!("")));
-                m.insert("posts_count".into(), coal_or(&[get(t, "posts_count")], json!(0)));
-                m.insert("reply_count".into(), coal_or(&[get(t, "reply_count")], json!(0)));
-                for k in ["created_at", "last_posted_at", "bumped_at", "last_read_post_number"] {
+                m.insert(
+                    "posts_count".into(),
+                    coal_or(&[get(t, "posts_count")], json!(0)),
+                );
+                m.insert(
+                    "reply_count".into(),
+                    coal_or(&[get(t, "reply_count")], json!(0)),
+                );
+                for k in [
+                    "created_at",
+                    "last_posted_at",
+                    "bumped_at",
+                    "last_read_post_number",
+                ] {
                     m.insert(k.into(), nul(get(t, k)));
                 }
-                m.insert("unread_posts".into(), coal_or(&[get(t, "unread_posts")], json!(0)));
+                m.insert(
+                    "unread_posts".into(),
+                    coal_or(&[get(t, "unread_posts")], json!(0)),
+                );
                 m.insert("unseen".into(), coal_or(&[get(t, "unseen")], json!(false)));
-                m.insert("topic_archived".into(), coal_or(&[get(t, "archived")], json!(false)));
+                m.insert(
+                    "topic_archived".into(),
+                    coal_or(&[get(t, "archived")], json!(false)),
+                );
                 m.insert("message_archived".into(), nul(get(t, "message_archived")));
-                m.insert("notification_level".into(), nul(get(t, "notification_level")));
+                m.insert(
+                    "notification_level".into(),
+                    nul(get(t, "notification_level")),
+                );
                 m.insert("recent_participants".into(), Value::Array(participants));
                 Value::Object(m)
             })
@@ -226,11 +326,19 @@ pub async fn list(ctx: &Ctx, a: &Args) -> R {
         out.insert("username".into(), json!(username));
         out.insert("group_name".into(), opt_str(&group));
         out.insert("messages".into(), Value::Array(messages));
-        out.insert("meta".into(), json!({ "page": page, "per_page": per_page, "has_more": has_more }));
+        out.insert(
+            "meta".into(),
+            json!({ "page": page, "per_page": per_page, "has_more": has_more }),
+        );
         Ok(json_response(Value::Object(out)))
     }
     .await;
-    Ok(res.unwrap_or_else(|e| json_error(format!("Failed to list private messages: {}", msg(&e)), None)))
+    Ok(res.unwrap_or_else(|e| {
+        json_error(
+            format!("Failed to list private messages: {}", msg(&e)),
+            None,
+        )
+    }))
 }
 
 pub async fn read(ctx: &Ctx, a: &Args) -> R {
@@ -309,7 +417,12 @@ pub async fn read(ctx: &Ctx, a: &Args) -> R {
         Ok(json_response(Value::Object(out)))
     }
     .await;
-    Ok(res.unwrap_or_else(|e| json_error(format!("Failed to read private message {topic_id}: {}", msg(&e)), None)))
+    Ok(res.unwrap_or_else(|e| {
+        json_error(
+            format!("Failed to read private message {topic_id}: {}", msg(&e)),
+            None,
+        )
+    }))
 }
 
 pub async fn create(ctx: &Ctx, a: &Args) -> R {
@@ -317,13 +430,23 @@ pub async fn create(ctx: &Ctx, a: &Args) -> R {
     let mut issues = Issues::new();
     let usernames = recipient_list(a, "usernames", "Username", false, false, &mut issues);
     let groups = recipient_list(a, "group_names", "Group name", false, false, &mut issues);
-    let emails = recipient_list(a, "email_addresses", "Email address", true, true, &mut issues);
+    let emails = recipient_list(
+        a,
+        "email_addresses",
+        "Email address",
+        true,
+        true,
+        &mut issues,
+    );
     let author = author_username(a, &mut issues);
     if !issues.is_empty() {
         return Ok(input_error(tool, &issues));
     }
     if usernames.len() + groups.len() + emails.len() == 0 {
-        return Ok(validation_error("usernames", "At least one private-message recipient is required"));
+        return Ok(validation_error(
+            "usernames",
+            "At least one private-message recipient is required",
+        ));
     }
     let title = a.str("title").unwrap_or_default().to_string();
     let res: anyhow::Result<Out> = async {
@@ -342,18 +465,33 @@ pub async fn create(ctx: &Ctx, a: &Args) -> R {
             "archetype": "private_message",
             "target_recipients": recipients.join(","),
         });
-        let data = client.post_with("/posts.json", body, acting_headers(&author)).await?;
+        let data = client
+            .post_with("/posts.json", body, acting_headers(&author))
+            .await?;
         let mut n = normalize_post_result(&data, None);
         let applied = author_applied(&author, &n);
-        n.insert("title".into(), coal_or(&[get(&data, "topic_title"), get(&data, "title")], json!(title)));
+        n.insert(
+            "title".into(),
+            coal_or(
+                &[get(&data, "topic_title"), get(&data, "title")],
+                json!(title),
+            ),
+        );
         n.insert("requested_author".into(), opt_str(&author));
         n.insert("author_applied".into(), applied);
         Ok(json_response(Value::Object(n)))
     }
     .await;
     Ok(res.unwrap_or_else(|e| {
-        let details = if groups.is_empty() { None } else { Some(json!({ "group_names": groups })) };
-        json_error(format!("Failed to create private message: {}", msg(&e)), details)
+        let details = if groups.is_empty() {
+            None
+        } else {
+            Some(json!({ "group_names": groups }))
+        };
+        json_error(
+            format!("Failed to create private message: {}", msg(&e)),
+            details,
+        )
     }))
 }
 
@@ -375,7 +513,14 @@ pub async fn reply(ctx: &Ctx, a: &Args) -> R {
         }
         let (_, client) = ctx.site.ensure_selected()?;
         let headers = acting_headers(&author);
-        assert_pm(&client.get_with(&format!("/t/{topic_id}.json?track_visit=false"), headers.clone()).await?)?;
+        assert_pm(
+            &client
+                .get_with(
+                    &format!("/t/{topic_id}.json?track_visit=false"),
+                    headers.clone(),
+                )
+                .await?,
+        )?;
         rate_limit("post", 1000).await;
         let mut payload = Map::new();
         payload.insert("topic_id".into(), json!(topic_id));
@@ -383,20 +528,31 @@ pub async fn reply(ctx: &Ctx, a: &Args) -> R {
         if let Some(r) = &reply_to {
             payload.insert("reply_to_post_number".into(), r.clone());
         }
-        let data = client.post_with("/posts.json", Value::Object(payload), headers).await?;
+        let data = client
+            .post_with("/posts.json", Value::Object(payload), headers)
+            .await?;
         let mut n = normalize_post_result(&data, Some(topic_id));
         let applied = author_applied(&author, &n);
         n.insert(
             "reply_to_post_number".into(),
-            coal(&[get(&data, "reply_to_post_number"), path(&data, &["post", "reply_to_post_number"]), reply_to.as_ref()])
-                .unwrap_or(Value::Null),
+            coal(&[
+                get(&data, "reply_to_post_number"),
+                path(&data, &["post", "reply_to_post_number"]),
+                reply_to.as_ref(),
+            ])
+            .unwrap_or(Value::Null),
         );
         n.insert("requested_author".into(), opt_str(&author));
         n.insert("author_applied".into(), applied);
         Ok(json_response(Value::Object(n)))
     }
     .await;
-    Ok(res.unwrap_or_else(|e| json_error(format!("Failed to reply to private message {topic_id}: {}", msg(&e)), None)))
+    Ok(res.unwrap_or_else(|e| {
+        json_error(
+            format!("Failed to reply to private message {topic_id}: {}", msg(&e)),
+            None,
+        )
+    }))
 }
 
 pub async fn invite(ctx: &Ctx, a: &Args) -> R {
@@ -409,17 +565,29 @@ pub async fn invite(ctx: &Ctx, a: &Args) -> R {
     if !issues.is_empty() {
         return Ok(input_error(tool, &issues));
     }
-    let count = [&username, &group, &email].iter().filter(|v| v.is_some()).count();
+    let count = [&username, &group, &email]
+        .iter()
+        .filter(|v| v.is_some())
+        .count();
     if count != 1 {
-        return Ok(validation_error("(root)", "Exactly one of username, group_name, or email_address is required"));
+        return Ok(validation_error(
+            "(root)",
+            "Exactly one of username, group_name, or email_address is required",
+        ));
     }
     let group_truthy = group.as_ref().is_some_and(|g| !g.is_empty());
     let email_truthy = email.as_ref().is_some_and(|g| !g.is_empty());
     if a.get("notify_group_members").is_some() && !group_truthy {
-        return Ok(validation_error("notify_group_members", "notify_group_members is only valid with group_name"));
+        return Ok(validation_error(
+            "notify_group_members",
+            "notify_group_members is only valid with group_name",
+        ));
     }
     if a.get("custom_message").is_some() && !email_truthy {
-        return Ok(validation_error("custom_message", "custom_message is only valid with email_address"));
+        return Ok(validation_error(
+            "custom_message",
+            "custom_message is only valid with email_address",
+        ));
     }
     let topic_id = a.i64("topic_id").unwrap_or(0);
     let res: anyhow::Result<Out> = async {
@@ -474,9 +642,17 @@ pub async fn invite(ctx: &Ctx, a: &Args) -> R {
     .await;
     Ok(res.unwrap_or_else(|e| {
         let hint = match (&group, http_error(&e)) {
-            (Some(g), Some(h)) if !g.is_empty() && h.status == 404 => format!(" Use the canonical exact-case group name ({g})."),
+            (Some(g), Some(h)) if !g.is_empty() && h.status == 404 => {
+                format!(" Use the canonical exact-case group name ({g}).")
+            }
             _ => String::new(),
         };
-        json_error(format!("Failed to invite participant to private message {topic_id}: {}{hint}", msg(&e)), None)
+        json_error(
+            format!(
+                "Failed to invite participant to private message {topic_id}: {}{hint}",
+                msg(&e)
+            ),
+            None,
+        )
     }))
 }

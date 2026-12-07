@@ -17,22 +17,44 @@ const GROUP_DIRECTORY_PAGE_SIZE: i64 = 36;
 /// groups/common.ts groupError().
 fn group_error(action: &str, e: &anyhow::Error) -> Out {
     if let Some(h) = http_error(e) {
-        let details = coal(&[get(&h.body, "errors"), get(&h.body, "error"), get(&h.body, "failed")]);
+        let details = coal(&[
+            get(&h.body, "errors"),
+            get(&h.body, "error"),
+            get(&h.body, "failed"),
+        ]);
         if let Some(d) = details.filter(truthy) {
             let text = match &d {
-                Value::Array(a) => a.iter().map(|x| if x.is_null() { String::new() } else { js_string(x) }).collect::<Vec<_>>().join("; "),
+                Value::Array(a) => a
+                    .iter()
+                    .map(|x| {
+                        if x.is_null() {
+                            String::new()
+                        } else {
+                            js_string(x)
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("; "),
                 other => js_string(other),
             };
-            return json_error(format!("Failed to {action}: {text}"), Some(json!({ "status": h.status })));
+            return json_error(
+                format!("Failed to {action}: {text}"),
+                Some(json!({ "status": h.status })),
+            );
         }
         if h.status == 404 {
             return json_error(
-                format!("Failed to {action}: group or user not found, not visible, or access denied"),
+                format!(
+                    "Failed to {action}: group or user not found, not visible, or access denied"
+                ),
                 Some(json!({ "status": 404 })),
             );
         }
         if h.status == 429 {
-            return json_error(format!("Failed to {action}: rate limited; retry later"), Some(json!({ "status": 429 })));
+            return json_error(
+                format!("Failed to {action}: rate limited; retry later"),
+                Some(json!({ "status": 429 })),
+            );
         }
     }
     json_error(format!("Failed to {action}: {}", msg(e)), None)
@@ -55,7 +77,9 @@ fn group_query(a: &Args, keys: &[&str], extra: &[(&str, &str)]) -> String {
 
 /// zod `.passthrough()` output: shape keys first, then the rest in input order.
 fn passthrough_group(g: &Value) -> Value {
-    let Some(o) = g.as_object() else { return g.clone() };
+    let Some(o) = g.as_object() else {
+        return g.clone();
+    };
     let mut m = Map::new();
     for k in ["id", "name"] {
         if let Some(v) = o.get(k) {
@@ -71,8 +95,12 @@ fn passthrough_group(g: &Value) -> Value {
 }
 
 fn valid_group_record(g: &Value) -> bool {
-    let id_ok = get(g, "id").and_then(Value::as_f64).is_some_and(|i| i > 0.0 && i.fract() == 0.0 && i <= 9007199254740991.0);
-    let name_ok = get(g, "name").and_then(Value::as_str).is_some_and(|n| !n.is_empty());
+    let id_ok = get(g, "id")
+        .and_then(Value::as_f64)
+        .is_some_and(|i| i > 0.0 && i.fract() == 0.0 && i <= 9007199254740991.0);
+    let name_ok = get(g, "name")
+        .and_then(Value::as_str)
+        .is_some_and(|n| !n.is_empty());
     id_ok && name_ok
 }
 
@@ -80,7 +108,9 @@ fn load_more_invalid(v: &Option<Value>) -> Option<Out> {
     match v {
         Some(x) if !x.is_null() && !x.is_string() => Some(json_error(
             "Validation failed",
-            Some(json!({ "issues": [{ "path": "load_more_groups", "message": format!("Invalid input: expected string, received {}", js_type(x)) }] })),
+            Some(
+                json!({ "issues": [{ "path": "load_more_groups", "message": format!("Invalid input: expected string, received {}", js_type(x)) }] }),
+            ),
         )),
         _ => None,
     }
@@ -186,7 +216,10 @@ pub async fn get_group(ctx: &Ctx, a: &Args) -> R {
 /// Parsed (zod shape-ordered) settings minus the excluded keys.
 pub fn shape_ordered(name: &str, a: &Args, exclude: &[&str]) -> Map<String, Value> {
     let mut m = Map::new();
-    let Some(props) = crate::catalog::entry(name).and_then(|e| e.input_schema().get("properties")).and_then(Value::as_object) else {
+    let Some(props) = crate::catalog::entry(name)
+        .and_then(|e| e.input_schema().get("properties"))
+        .and_then(Value::as_object)
+    else {
         return m;
     };
     for k in props.keys() {
@@ -209,15 +242,25 @@ fn spread(into: &mut Map<String, Value>, from: Option<&Value>) {
 }
 
 fn join_list(v: &Value) -> String {
-    arr(Some(v)).iter().map(js_string).collect::<Vec<_>>().join(",")
+    arr(Some(v))
+        .iter()
+        .map(js_string)
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 pub async fn create_group(ctx: &Ctx, a: &Args) -> R {
     let res: anyhow::Result<Out> = async {
-        if let Some(e) = require_admin(&ctx.site).or_else(|| require_write(&ctx.site, ctx.opts.allow_writes)) {
+        if let Some(e) =
+            require_admin(&ctx.site).or_else(|| require_write(&ctx.site, ctx.opts.allow_writes))
+        {
             return Ok(e);
         }
-        let mut group = shape_ordered("discourse_create_group", a, &["owner_usernames", "usernames", "plugin_fields"]);
+        let mut group = shape_ordered(
+            "discourse_create_group",
+            a,
+            &["owner_usernames", "usernames", "plugin_fields"],
+        );
         spread(&mut group, a.raw("plugin_fields"));
         if let Some(o) = a.raw("owner_usernames") {
             group.insert("owner_usernames".into(), json!(join_list(o)));
@@ -227,7 +270,11 @@ pub async fn create_group(ctx: &Ctx, a: &Args) -> R {
         }
         rate_limit("group", 1000).await;
         let (_, client) = ctx.site.ensure_selected()?;
-        Ok(json_response(client.post("/admin/groups.json", json!({ "group": group })).await?))
+        Ok(json_response(
+            client
+                .post("/admin/groups.json", json!({ "group": group }))
+                .await?,
+        ))
     }
     .await;
     Ok(res.unwrap_or_else(|e| group_error("create group", &e)))
@@ -238,7 +285,11 @@ pub async fn update_group(ctx: &Ctx, a: &Args) -> R {
         if let Some(e) = require_write(&ctx.site, ctx.opts.allow_writes) {
             return Ok(e);
         }
-        let mut group = shape_ordered("discourse_update_group", a, &["id", "update_existing_users", "plugin_fields"]);
+        let mut group = shape_ordered(
+            "discourse_update_group",
+            a,
+            &["id", "update_existing_users", "plugin_fields"],
+        );
         let plugin = a.raw("plugin_fields");
         if group.is_empty() && plugin.is_none() {
             anyhow::bail!("Provide at least one setting to update");
@@ -252,7 +303,11 @@ pub async fn update_group(ctx: &Ctx, a: &Args) -> R {
             body.insert("update_existing_users".into(), json!(js_string(u)));
         }
         let id = js_string(a.raw("id").unwrap_or(&Value::Null));
-        Ok(json_response(client.put(&format!("/groups/{id}.json"), Value::Object(body)).await?))
+        Ok(json_response(
+            client
+                .put(&format!("/groups/{id}.json"), Value::Object(body))
+                .await?,
+        ))
     }
     .await;
     Ok(res.unwrap_or_else(|e| group_error("update group", &e)))
@@ -260,13 +315,19 @@ pub async fn update_group(ctx: &Ctx, a: &Args) -> R {
 
 pub async fn delete_group(ctx: &Ctx, a: &Args) -> R {
     let res: anyhow::Result<Out> = async {
-        if let Some(e) = require_admin(&ctx.site).or_else(|| require_write(&ctx.site, ctx.opts.allow_writes)) {
+        if let Some(e) =
+            require_admin(&ctx.site).or_else(|| require_write(&ctx.site, ctx.opts.allow_writes))
+        {
             return Ok(e);
         }
         rate_limit("group", 1000).await;
         let (_, client) = ctx.site.ensure_selected()?;
         let id = js_string(a.raw("id").unwrap_or(&Value::Null));
-        Ok(json_response(client.delete(&format!("/admin/groups/{id}.json"), None).await?))
+        Ok(json_response(
+            client
+                .delete(&format!("/admin/groups/{id}.json"), None)
+                .await?,
+        ))
     }
     .await;
     Ok(res.unwrap_or_else(|e| group_error("delete group", &e)))
@@ -277,7 +338,14 @@ pub async fn list_group_members(ctx: &Ctx, a: &Args) -> R {
         let (_, client) = ctx.site.ensure_selected()?;
         let name = a.str("name").unwrap_or_default();
         let q = group_query(a, &["limit", "offset", "filter", "order", "asc"], &[]);
-        Ok(json_response(client.get(&format!("/groups/{}/members.json{q}", encode_component(name))).await?))
+        Ok(json_response(
+            client
+                .get(&format!(
+                    "/groups/{}/members.json{q}",
+                    encode_component(name)
+                ))
+                .await?,
+        ))
     }
     .await;
     Ok(res.unwrap_or_else(|e| group_error("list group members", &e)))
@@ -290,8 +358,19 @@ pub async fn list_group_membership_requests(ctx: &Ctx, a: &Args) -> R {
         }
         let (_, client) = ctx.site.ensure_selected()?;
         let name = a.str("name").unwrap_or_default();
-        let q = group_query(a, &["limit", "offset", "filter", "order", "asc"], &[("requesters", "true")]);
-        Ok(json_response(client.get(&format!("/groups/{}/members.json{q}", encode_component(name))).await?))
+        let q = group_query(
+            a,
+            &["limit", "offset", "filter", "order", "asc"],
+            &[("requesters", "true")],
+        );
+        Ok(json_response(
+            client
+                .get(&format!(
+                    "/groups/{}/members.json{q}",
+                    encode_component(name)
+                ))
+                .await?,
+        ))
     }
     .await;
     Ok(res.unwrap_or_else(|e| group_error("list group membership requests", &e)))
@@ -315,13 +394,23 @@ pub async fn member_mutation(ctx: &Ctx, a: &Args, tool: &str) -> R {
         "user_id" => "user_ids",
         _ => "user_emails",
     };
-    let action = format!("{kind} by {}", if rest == "email" { "account email".to_string() } else { rest.replacen('_', " ", 1) });
+    let action = format!(
+        "{kind} by {}",
+        if rest == "email" {
+            "account email".to_string()
+        } else {
+            rest.replacen('_', " ", 1)
+        }
+    );
     let res: anyhow::Result<Out> = async {
         if let Some(e) = require_write(&ctx.site, ctx.opts.allow_writes) {
             return Ok(e);
         }
         let mut payload = Map::new();
-        payload.insert(input_key.into(), json!(join_list(a.raw(input_key).unwrap_or(&Value::Null))));
+        payload.insert(
+            input_key.into(),
+            json!(join_list(a.raw(input_key).unwrap_or(&Value::Null))),
+        );
         if let Some(n) = a.raw("notify_users") {
             payload.insert("notify_users".into(), json!(js_string(n)));
         }
@@ -329,10 +418,35 @@ pub async fn member_mutation(ctx: &Ctx, a: &Args, tool: &str) -> R {
         let (_, client) = ctx.site.ensure_selected()?;
         let id = js_string(a.raw("id").unwrap_or(&Value::Null));
         let data = match kind {
-            "add members" => client.put(&format!("/groups/{id}/members.json"), Value::Object(payload)).await?,
-            "remove members" => client.delete(&format!("/groups/{id}/members.json"), Some(Value::Object(payload))).await?,
-            "add owners" => client.put(&format!("/groups/{id}/owners.json"), Value::Object(payload)).await?,
-            _ => client.delete(&format!("/admin/groups/{id}/owners.json"), Some(Value::Object(payload))).await?,
+            "add members" => {
+                client
+                    .put(
+                        &format!("/groups/{id}/members.json"),
+                        Value::Object(payload),
+                    )
+                    .await?
+            }
+            "remove members" => {
+                client
+                    .delete(
+                        &format!("/groups/{id}/members.json"),
+                        Some(Value::Object(payload)),
+                    )
+                    .await?
+            }
+            "add owners" => {
+                client
+                    .put(&format!("/groups/{id}/owners.json"), Value::Object(payload))
+                    .await?
+            }
+            _ => {
+                client
+                    .delete(
+                        &format!("/admin/groups/{id}/owners.json"),
+                        Some(Value::Object(payload)),
+                    )
+                    .await?
+            }
         };
         Ok(json_response(data))
     }
@@ -348,12 +462,19 @@ pub async fn invite_group_members_by_email(ctx: &Ctx, a: &Args) -> R {
         rate_limit("group_membership", 1000).await;
         let (_, client) = ctx.site.ensure_selected()?;
         let mut body = Map::new();
-        body.insert("emails".into(), json!(join_list(a.raw("emails").unwrap_or(&Value::Null))));
+        body.insert(
+            "emails".into(),
+            json!(join_list(a.raw("emails").unwrap_or(&Value::Null))),
+        );
         if let Some(s) = a.raw("skip_email") {
             body.insert("skip_email".into(), json!(js_string(s)));
         }
         let id = js_string(a.raw("id").unwrap_or(&Value::Null));
-        Ok(json_response(client.put(&format!("/groups/{id}/members.json"), Value::Object(body)).await?))
+        Ok(json_response(
+            client
+                .put(&format!("/groups/{id}/members.json"), Value::Object(body))
+                .await?,
+        ))
     }
     .await;
     Ok(res.unwrap_or_else(|e| group_error("invite group members by email", &e)))
@@ -367,12 +488,22 @@ pub async fn handle_group_membership_request(ctx: &Ctx, a: &Args) -> R {
         rate_limit("group_membership", 1000).await;
         let (_, client) = ctx.site.ensure_selected()?;
         let mut body = Map::new();
-        body.insert("user_id".into(), a.raw("user_id").cloned().unwrap_or(Value::Null));
+        body.insert(
+            "user_id".into(),
+            a.raw("user_id").cloned().unwrap_or(Value::Null),
+        );
         if a.str("action") == Some("approve") {
             body.insert("accept".into(), json!(true));
         }
         let id = js_string(a.raw("id").unwrap_or(&Value::Null));
-        Ok(json_response(client.put(&format!("/groups/{id}/handle_membership_request.json"), Value::Object(body)).await?))
+        Ok(json_response(
+            client
+                .put(
+                    &format!("/groups/{id}/handle_membership_request.json"),
+                    Value::Object(body),
+                )
+                .await?,
+        ))
     }
     .await;
     Ok(res.unwrap_or_else(|e| group_error("handle group membership request", &e)))
@@ -388,7 +519,12 @@ pub async fn request_group_membership(ctx: &Ctx, a: &Args) -> R {
         let name = a.str("name").unwrap_or_default();
         let reason = a.str("reason").unwrap_or_default();
         Ok(json_response(
-            client.post(&format!("/groups/{}/request_membership.json", encode_component(name)), json!({ "reason": reason })).await?,
+            client
+                .post(
+                    &format!("/groups/{}/request_membership.json", encode_component(name)),
+                    json!({ "reason": reason }),
+                )
+                .await?,
         ))
     }
     .await;
@@ -405,9 +541,13 @@ pub async fn join_or_leave_group(ctx: &Ctx, a: &Args, join: bool) -> R {
         let (_, client) = ctx.site.ensure_selected()?;
         let id = js_string(a.raw("id").unwrap_or(&Value::Null));
         let data = if join {
-            client.put(&format!("/groups/{id}/join.json"), json!({})).await?
+            client
+                .put(&format!("/groups/{id}/join.json"), json!({}))
+                .await?
         } else {
-            client.delete(&format!("/groups/{id}/leave.json"), None).await?
+            client
+                .delete(&format!("/groups/{id}/leave.json"), None)
+                .await?
         };
         Ok(json_response(data))
     }
@@ -418,7 +558,10 @@ pub async fn join_or_leave_group(ctx: &Ctx, a: &Args, join: bool) -> R {
 pub async fn list_group_posts(ctx: &Ctx, a: &Args) -> R {
     let group_name = a.str("group_name").unwrap_or_default().to_string();
     if a.get("before_post_id").is_some() && a.get("before").is_some() {
-        return Ok(json_error("Choose only one group-post cursor", Some(json!({ "code": "invalid_parameters" }))));
+        return Ok(json_error(
+            "Choose only one group-post cursor",
+            Some(json!({ "code": "invalid_parameters" })),
+        ));
     }
     let res: anyhow::Result<Out> = async {
         let (base, client) = ctx.site.ensure_selected()?;
@@ -450,5 +593,7 @@ pub async fn list_group_posts(ctx: &Ctx, a: &Args) -> R {
         })))
     }
     .await;
-    Ok(res.unwrap_or_else(|e| upstream_error(&format!("Failed to list posts for group {group_name}"), &e)))
+    Ok(res.unwrap_or_else(|e| {
+        upstream_error(&format!("Failed to list posts for group {group_name}"), &e)
+    }))
 }

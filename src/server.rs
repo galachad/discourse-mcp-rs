@@ -24,7 +24,10 @@ impl DiscourseServer {
 
     /// The current tool list as MCP JSON (built-ins, then remote tools).
     pub fn tool_list(&self) -> Vec<Value> {
-        let mut out: Vec<Value> = catalog::registered(&self.ctx.opts).iter().map(|e| e.tool.clone()).collect();
+        let mut out: Vec<Value> = catalog::registered(&self.ctx.opts)
+            .iter()
+            .map(|e| e.tool.clone())
+            .collect();
         for t in self.ctx.remote_tools.lock().unwrap().iter() {
             out.push(json!({
                 "name": t.safe_name,
@@ -37,7 +40,11 @@ impl DiscourseServer {
     }
 
     /// Execute a tool call and return the `CallToolResult` JSON.
-    pub async fn call(&self, name: &str, arguments: Option<serde_json::Map<String, Value>>) -> Value {
+    pub async fn call(
+        &self,
+        name: &str,
+        arguments: Option<serde_json::Map<String, Value>>,
+    ) -> Value {
         let mut args = arguments.map(Value::Object).unwrap_or(Value::Null);
         crate::js::js_key_order(&mut args);
         let blanked = crate::tools::preprocess(name, &mut args);
@@ -51,7 +58,11 @@ impl DiscourseServer {
                     }
                     m
                 }
-                Err(e) => return crate::resp::text_error(format!("MCP error -32602: Input validation error: {e}")),
+                Err(e) => {
+                    return crate::resp::text_error(format!(
+                        "MCP error -32602: Input validation error: {e}"
+                    ));
+                }
             };
             let a = Args(prepared);
             let issues = crate::tools::refine(name, &a);
@@ -60,10 +71,19 @@ impl DiscourseServer {
             }
             return match crate::tools::dispatch(&self.ctx, name, &a).await {
                 Some(out) => out,
-                None => crate::resp::text_error(format!("MCP error -32603: Tool {name} has no handler")),
+                None => {
+                    crate::resp::text_error(format!("MCP error -32603: Tool {name} has no handler"))
+                }
             };
         }
-        let remote = self.ctx.remote_tools.lock().unwrap().iter().find(|t| t.safe_name == name).cloned();
+        let remote = self
+            .ctx
+            .remote_tools
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|t| t.safe_name == name)
+            .cloned();
         if let Some(t) = remote {
             let args = match args {
                 Value::Null => json!({}),
@@ -76,7 +96,8 @@ impl DiscourseServer {
 }
 
 fn to<T: serde::de::DeserializeOwned>(v: Value) -> Result<T, McpError> {
-    serde_json::from_value(v).map_err(|e| McpError::internal_error(format!("serialization error: {e}"), None))
+    serde_json::from_value(v)
+        .map_err(|e| McpError::internal_error(format!("serialization error: {e}"), None))
 }
 
 impl ServerHandler for DiscourseServer {
@@ -87,8 +108,10 @@ impl ServerHandler for DiscourseServer {
             .enable_resources()
             .enable_prompts()
             .build();
-        ServerConfig::new(caps)
-            .with_server_info(Implementation::new("discourse-mcp-rs", env!("CARGO_PKG_VERSION")))
+        ServerConfig::new(caps).with_server_info(Implementation::new(
+            "discourse-mcp-rs",
+            env!("CARGO_PKG_VERSION"),
+        ))
     }
 
     async fn list_tools(
@@ -139,9 +162,10 @@ impl ServerHandler for DiscourseServer {
                 let r: ReadResourceResult = to(v)?;
                 Ok(r.into())
             }
-            Err(resources::ReadError::NotFound) => {
-                Err(McpError::invalid_params(format!("MCP error -32602: Resource {} not found", request.uri), None))
-            }
+            Err(resources::ReadError::NotFound) => Err(McpError::invalid_params(
+                format!("MCP error -32602: Resource {} not found", request.uri),
+                None,
+            )),
             Err(resources::ReadError::Internal(m)) => Err(McpError::internal_error(m, None)),
         }
     }
@@ -165,7 +189,10 @@ impl ServerHandler for DiscourseServer {
                 let r: GetPromptResult = to(v)?;
                 Ok(r.into())
             }
-            None => Err(McpError::invalid_params(format!("MCP error -32602: Prompt {} not found", request.name), None)),
+            None => Err(McpError::invalid_params(
+                format!("MCP error -32602: Prompt {} not found", request.name),
+                None,
+            )),
         }
     }
 }

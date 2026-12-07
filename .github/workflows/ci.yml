@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  # Upstream commit the port is verified against (discourse/discourse-mcp main).
+  REFERENCE_SHA: df2d0e89c38dcc0fd27fabc3efa43f5e526b8c07
+
+jobs:
+  # Pinned to the minimum supported toolchain so lint results are reproducible.
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88.0
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Build (release, MSRV)
+        run: cargo build --release --locked
+      - name: install.sh
+        run: sh scripts/test-install.sh
+
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --locked --all-targets
+      - name: Unit and integration tests (mocked Discourse API)
+        run: cargo test --locked
+      - name: CLI smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          B=target/debug/discourse-mcp
+          "$B" --version
+          "$B" --help | grep -q "generate-user-api-key"
+          printf '%s\n' \
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' \
+            '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+            | "$B" --log_level silent > out.jsonl
+          grep -q '"discourse_search"' out.jsonl
+
+  # Differential parity: run the original TypeScript server and this port
+  # against the same mocked Discourse API and compare every response and
+  # every upstream request.
+  parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build reference server
+        run: |
+          git clone --quiet https://github.com/discourse/discourse-mcp "$RUNNER_TEMP/reference"
+          git -C "$RUNNER_TEMP/reference" checkout --quiet "$REFERENCE_SHA"
+          cd "$RUNNER_TEMP/reference"
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Build port
+        run: cargo build --locked
+      - name: Compare
+        working-directory: tools/differential
+        env:
+          J: "4"
+        run: |
+          export TS_ENTRY="$RUNNER_TEMP/reference/dist/index.js"
+          status=0
+          for f in cases_*.json; do
+            echo "::group::$f"
+            python3 run.py "$f" || status=1
+            echo "::endgroup::"
+          done
+          exit $status

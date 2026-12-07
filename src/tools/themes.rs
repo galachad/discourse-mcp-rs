@@ -21,11 +21,18 @@ const AGGREGATE_FIELDS: usize = 4 * 1024 * 1024;
 const ARCHIVE: usize = 25 * 1024 * 1024;
 const ASSET: usize = 25 * 1024 * 1024;
 
-static SECRET_KEY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)(?:private[_-]?key|secret|password|token|authorization|api[_-]?key|public_key)").unwrap());
-static USERINFO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)([a-z][a-z0-9+.-]*://)[^/@\s]+@").unwrap());
-static PRIVATE_KEY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----").unwrap());
+static SECRET_KEY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)(?:private[_-]?key|secret|password|token|authorization|api[_-]?key|public_key)",
+    )
+    .unwrap()
+});
+static USERINFO: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)([a-z][a-z0-9+.-]*://)[^/@\s]+@").unwrap());
+static PRIVATE_KEY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----")
+        .unwrap()
+});
 
 #[derive(Default)]
 struct Trunc {
@@ -53,10 +60,14 @@ fn number_or_null(v: Option<&Value>) -> Value {
 }
 
 fn safe_string(v: Option<&Value>, limit: usize, st: &mut Trunc) -> Value {
-    let Some(v) = v.filter(|v| !v.is_null()) else { return Value::Null };
+    let Some(v) = v.filter(|v| !v.is_null()) else {
+        return Value::Null;
+    };
     let text = js_string(v);
     let text = USERINFO.replace_all(&text, "${1}[redacted]@");
-    let mut text = PRIVATE_KEY.replace_all(&text, "[redacted private key]").into_owned();
+    let mut text = PRIVATE_KEY
+        .replace_all(&text, "[redacted private key]")
+        .into_owned();
     if let Ok(mut u) = url::Url::parse(&text) {
         if !u.username().is_empty() || u.password().is_some_and(|p| !p.is_empty()) {
             let _ = u.set_username("[redacted]");
@@ -82,7 +93,12 @@ fn sanitize(v: Option<&Value>, st: &mut Trunc, depth: usize) -> Value {
     }
     match v {
         Some(s @ Value::String(_)) => safe_string(Some(s), OUTPUT_TEXT, st),
-        Some(Value::Array(a)) => Value::Array(a.iter().take(500).map(|x| sanitize(Some(x), st, depth + 1)).collect()),
+        Some(Value::Array(a)) => Value::Array(
+            a.iter()
+                .take(500)
+                .map(|x| sanitize(Some(x), st, depth + 1))
+                .collect(),
+        ),
         Some(Value::Object(o)) => {
             let mut m = Map::new();
             for (k, child) in o.iter().take(500) {
@@ -99,7 +115,10 @@ fn sanitize(v: Option<&Value>, st: &mut Trunc, depth: usize) -> Value {
 
 pub fn unwrap_theme(payload: &Value) -> Map<String, Value> {
     let source = payload.as_object();
-    if let Some(t) = source.and_then(|s| s.get("theme")).and_then(Value::as_object) {
+    if let Some(t) = source
+        .and_then(|s| s.get("theme"))
+        .and_then(Value::as_object)
+    {
         return t.clone();
     }
     source.cloned().unwrap_or_default()
@@ -127,18 +146,51 @@ fn remote_projection(theme: &Map<String, Value>, st: &mut Trunc) -> Value {
     let empty = Map::new();
     let s = remote.unwrap_or(&empty);
     let mut m = Map::new();
-    m.insert("id".into(), coal_or(&[s.get("id"), theme.get("remote_theme_id")], Value::Null));
-    m.insert("url".into(), safe_string(s.get("remote_url"), URL_LIMIT, st));
-    m.insert("branch".into(), safe_string(s.get("branch"), BRANCH_LIMIT, st));
-    m.insert("local_version".into(), safe_string(s.get("local_version"), 500, st));
-    m.insert("remote_version".into(), safe_string(s.get("remote_version"), 500, st));
-    m.insert("commits_behind".into(), number_or_null(s.get("commits_behind")));
-    m.insert("local_compat_ref".into(), safe_string(s.get("local_compat_ref"), 500, st));
-    m.insert("remote_compat_ref".into(), safe_string(s.get("remote_compat_ref"), 500, st));
-    m.insert("remote_updated_at".into(), value_or_null(s.get("remote_updated_at")));
+    m.insert(
+        "id".into(),
+        coal_or(&[s.get("id"), theme.get("remote_theme_id")], Value::Null),
+    );
+    m.insert(
+        "url".into(),
+        safe_string(s.get("remote_url"), URL_LIMIT, st),
+    );
+    m.insert(
+        "branch".into(),
+        safe_string(s.get("branch"), BRANCH_LIMIT, st),
+    );
+    m.insert(
+        "local_version".into(),
+        safe_string(s.get("local_version"), 500, st),
+    );
+    m.insert(
+        "remote_version".into(),
+        safe_string(s.get("remote_version"), 500, st),
+    );
+    m.insert(
+        "commits_behind".into(),
+        number_or_null(s.get("commits_behind")),
+    );
+    m.insert(
+        "local_compat_ref".into(),
+        safe_string(s.get("local_compat_ref"), 500, st),
+    );
+    m.insert(
+        "remote_compat_ref".into(),
+        safe_string(s.get("remote_compat_ref"), 500, st),
+    );
+    m.insert(
+        "remote_updated_at".into(),
+        value_or_null(s.get("remote_updated_at")),
+    );
     m.insert("updated_at".into(), value_or_null(s.get("updated_at")));
-    m.insert("last_error".into(), safe_string(s.get("last_error_text"), OUTPUT_TEXT, st));
-    m.insert("is_git".into(), bool_or_null(coal(&[s.get("is_git?"), s.get("is_git")]).as_ref()));
+    m.insert(
+        "last_error".into(),
+        safe_string(s.get("last_error_text"), OUTPUT_TEXT, st),
+    );
+    m.insert(
+        "is_git".into(),
+        bool_or_null(coal(&[s.get("is_git?"), s.get("is_git")]).as_ref()),
+    );
     m.insert(
         "update_available".into(),
         match s.get("commits_behind") {
@@ -147,16 +199,38 @@ fn remote_projection(theme: &Map<String, Value>, st: &mut Trunc) -> Value {
         },
     );
     m.insert("auto_update".into(), bool_or_null(theme.get("auto_update")));
-    m.insert("theme_version".into(), safe_string(s.get("theme_version"), 500, st));
-    m.insert("minimum_discourse_version".into(), safe_string(s.get("minimum_discourse_version"), 500, st));
-    m.insert("maximum_discourse_version".into(), safe_string(s.get("maximum_discourse_version"), 500, st));
+    m.insert(
+        "theme_version".into(),
+        safe_string(s.get("theme_version"), 500, st),
+    );
+    m.insert(
+        "minimum_discourse_version".into(),
+        safe_string(s.get("minimum_discourse_version"), 500, st),
+    );
+    m.insert(
+        "maximum_discourse_version".into(),
+        safe_string(s.get("maximum_discourse_version"), 500, st),
+    );
     Value::Object(m)
 }
 
 fn error_count(theme: &Map<String, Value>) -> usize {
-    let mut c = arr(theme.get("errors")).iter().filter(|e| truthy(e)).count();
-    c += arr(theme.get("theme_fields")).iter().filter(|f| record(Some(f)).and_then(|r| r.get("error")).is_some_and(truthy)).count();
-    if record(theme.get("remote_theme")).and_then(|r| r.get("last_error_text")).is_some_and(truthy) {
+    let mut c = arr(theme.get("errors"))
+        .iter()
+        .filter(|e| truthy(e))
+        .count();
+    c += arr(theme.get("theme_fields"))
+        .iter()
+        .filter(|f| {
+            record(Some(f))
+                .and_then(|r| r.get("error"))
+                .is_some_and(truthy)
+        })
+        .count();
+    if record(theme.get("remote_theme"))
+        .and_then(|r| r.get("last_error_text"))
+        .is_some_and(truthy)
+    {
         c += 1;
     }
     c
@@ -201,20 +275,38 @@ pub fn detailed_theme(payload: &Value, include_values: bool) -> Value {
             p.insert("name".into(), safe_string(f.get("name"), 500, &mut st));
             p.insert("target".into(), safe_string(f.get("target"), 100, &mut st));
             p.insert("type_id".into(), number_or_null(f.get("type_id")));
-            p.insert("path".into(), safe_string(f.get("file_path"), 2000, &mut st));
+            p.insert(
+                "path".into(),
+                safe_string(f.get("file_path"), 2000, &mut st),
+            );
             p.insert("upload_id".into(), value_or_null(f.get("upload_id")));
-            p.insert("upload_url".into(), safe_string(f.get("url"), 4000, &mut st));
-            p.insert("filename".into(), safe_string(f.get("filename"), 500, &mut st));
+            p.insert(
+                "upload_url".into(),
+                safe_string(f.get("url"), 4000, &mut st),
+            );
+            p.insert(
+                "filename".into(),
+                safe_string(f.get("filename"), 500, &mut st),
+            );
             p.insert("migrated".into(), bool_or_null(f.get("migrated")));
-            p.insert("error".into(), safe_string(f.get("error"), OUTPUT_TEXT, &mut st));
+            p.insert(
+                "error".into(),
+                safe_string(f.get("error"), OUTPUT_TEXT, &mut st),
+            );
             if include_values && f.contains_key("value") {
-                p.insert("value".into(), safe_string(f.get("value"), OUTPUT_TEXT, &mut st));
+                p.insert(
+                    "value".into(),
+                    safe_string(f.get("value"), OUTPUT_TEXT, &mut st),
+                );
             }
             Value::Object(p)
         })
         .collect();
-    let errors: Vec<Value> =
-        arr(t.get("errors")).iter().map(|e| safe_string(Some(e), OUTPUT_TEXT, &mut st)).filter(|e| !e.is_null()).collect();
+    let errors: Vec<Value> = arr(t.get("errors"))
+        .iter()
+        .map(|e| safe_string(Some(e), OUTPUT_TEXT, &mut st))
+        .filter(|e| !e.is_null())
+        .collect();
     let mut m = Map::new();
     m.insert("id".into(), value_or_null(t.get("id")));
     m.insert("name".into(), safe_string(t.get("name"), 500, &mut st));
@@ -224,15 +316,30 @@ pub fn detailed_theme(payload: &Value, include_values: bool) -> Value {
     m.insert("enabled".into(), enabled_of(&t, "enabled"));
     m.insert("supported".into(), enabled_of(&t, "supported"));
     m.insert("auto_update".into(), bool_or_null(t.get("auto_update")));
-    m.insert("color_scheme_id".into(), value_or_null(t.get("color_scheme_id")));
-    m.insert("dark_color_scheme_id".into(), value_or_null(t.get("dark_color_scheme_id")));
-    m.insert("color_scheme".into(), sanitize(t.get("color_scheme"), &mut st, 0));
-    m.insert("only_theme_color_schemes".into(), value_or_null(t.get("only_theme_color_schemes")));
+    m.insert(
+        "color_scheme_id".into(),
+        value_or_null(t.get("color_scheme_id")),
+    );
+    m.insert(
+        "dark_color_scheme_id".into(),
+        value_or_null(t.get("dark_color_scheme_id")),
+    );
+    m.insert(
+        "color_scheme".into(),
+        sanitize(t.get("color_scheme"), &mut st, 0),
+    );
+    m.insert(
+        "only_theme_color_schemes".into(),
+        value_or_null(t.get("only_theme_color_schemes")),
+    );
     m.insert("creator".into(), sanitize(t.get("user"), &mut st, 0));
     for k in ["created_at", "updated_at", "disabled_at"] {
         m.insert(k.into(), value_or_null(t.get(k)));
     }
-    m.insert("disabled_by".into(), sanitize(t.get("disabled_by"), &mut st, 0));
+    m.insert(
+        "disabled_by".into(),
+        sanitize(t.get("disabled_by"), &mut st, 0),
+    );
     m.insert("parents".into(), relation_summary(t.get("parent_themes")));
     m.insert("children".into(), relation_summary(t.get("child_themes")));
     let remote_last_error = remote.get("last_error").is_some_and(truthy);
@@ -248,12 +355,20 @@ pub fn detailed_theme(payload: &Value, include_values: bool) -> Value {
     };
     m.insert("source_kind".into(), json!(source_kind));
     m.insert("field_values_available".into(), json!(!has_remote));
-    let editable = !(t.get("system") == Some(&Value::Bool(true)) || is_git == Some(Value::Bool(true)));
+    let editable =
+        !(t.get("system") == Some(&Value::Bool(true)) || is_git == Some(Value::Bool(true)));
     m.insert("fields_directly_editable".into(), json!(editable));
     m.insert("settings".into(), sanitize(t.get("settings"), &mut st, 0));
-    m.insert("themeable_site_settings".into(), sanitize(t.get("themeable_site_settings"), &mut st, 0));
-    m.insert("translations".into(), sanitize(t.get("translations"), &mut st, 0));
-    let healthy = errors.is_empty() && !fields.iter().any(|f| truthy(&f["error"])) && !remote_last_error;
+    m.insert(
+        "themeable_site_settings".into(),
+        sanitize(t.get("themeable_site_settings"), &mut st, 0),
+    );
+    m.insert(
+        "translations".into(),
+        sanitize(t.get("translations"), &mut st, 0),
+    );
+    let healthy =
+        errors.is_empty() && !fields.iter().any(|f| truthy(&f["error"])) && !remote_last_error;
     m.insert("fields".into(), Value::Array(fields));
     m.insert("errors".into(), Value::Array(errors));
     m.insert("healthy".into(), json!(healthy));
@@ -281,7 +396,11 @@ fn field_payload(f: &Value) -> Value {
     if let Some(v) = f.get("upload_id") {
         m.insert("upload_id".into(), v.clone());
     }
-    if let Some(t) = f.get("type").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+    if let Some(t) = f
+        .get("type")
+        .and_then(Value::as_str)
+        .filter(|t| !t.is_empty())
+    {
         let id = match t {
             "html" => Some(0),
             "scss" => Some(1),
@@ -291,7 +410,10 @@ fn field_payload(f: &Value) -> Value {
             "json" => Some(8),
             _ => None,
         };
-        m.insert("type_id".into(), id.map(|i| json!(i)).unwrap_or(Value::Null));
+        m.insert(
+            "type_id".into(),
+            id.map(|i| json!(i)).unwrap_or(Value::Null),
+        );
     }
     Value::Object(m)
 }
@@ -325,7 +447,13 @@ fn mutation_err(action: &str, e: &anyhow::Error, attempted: bool) -> Out {
         if let Some(Value::Array(errs)) = h.body.get("errors") {
             d.insert(
                 "errors".into(),
-                Value::Array(errs.iter().filter_map(Value::as_str).take(20).map(|s| json!(redact_err(s))).collect()),
+                Value::Array(
+                    errs.iter()
+                        .filter_map(Value::as_str)
+                        .take(20)
+                        .map(|s| json!(redact_err(s)))
+                        .collect(),
+                ),
             );
         }
         if let Some(Value::String(t)) = h.body.get("error_type") {
@@ -376,7 +504,10 @@ fn validate_repository_url(raw: &str) -> Option<String> {
     if Regex::new(r"^[^@\s]+@[^:\s]+:.+$").unwrap().is_match(v) {
         return None;
     }
-    let scheme = Regex::new(r"(?i)^([a-z][a-z0-9+.-]*):").unwrap().captures(v).map(|c| c[1].to_lowercase());
+    let scheme = Regex::new(r"(?i)^([a-z][a-z0-9+.-]*):")
+        .unwrap()
+        .captures(v)
+        .map(|c| c[1].to_lowercase());
     match &scheme {
         Some(s) if ["http", "https", "ssh", "git"].contains(&s.as_str()) => {}
         Some(s) => return Some(format!("Unsupported repository URL scheme: {s}")),
@@ -448,14 +579,25 @@ pub async fn get_theme(ctx: &Ctx, a: &Args) -> R {
             return Ok(e);
         }
         let (_, client) = ctx.site.ensure_selected()?;
-        Ok(json_response(detailed_theme(&client.get(&format!("/admin/themes/{id}.json")).await?, a.flag("include_field_values"))))
+        Ok(json_response(detailed_theme(
+            &client.get(&format!("/admin/themes/{id}.json")).await?,
+            a.flag("include_field_values"),
+        )))
     }
     .await;
     Ok(res.unwrap_or_else(|e| upstream_error("Failed to get theme", &e)))
 }
 
 fn field_chars(fields: &[Value]) -> usize {
-    fields.iter().map(|f| f.get("value").and_then(Value::as_str).map(utf16_len).unwrap_or(0)).sum()
+    fields
+        .iter()
+        .map(|f| {
+            f.get("value")
+                .and_then(Value::as_str)
+                .map(utf16_len)
+                .unwrap_or(0)
+        })
+        .sum()
 }
 
 pub async fn create_theme(ctx: &Ctx, a: &Args) -> R {
@@ -528,24 +670,48 @@ pub async fn install_theme(ctx: &Ctx, a: &Args) -> R {
             return Ok(e);
         }
         let source = a.get("source").cloned().unwrap_or(json!({}));
-        let kind = get(&source, "kind").and_then(Value::as_str).unwrap_or_default().to_string();
+        let kind = get(&source, "kind")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
         let force = kind == "repository" && get(&source, "force_placeholder") == Some(&json!(true));
-        let replace_id = get(&source, "replace_theme_id").filter(|v| !v.is_null()).cloned();
-        let run_migrations = get(&source, "run_migrations").and_then(Value::as_bool).unwrap_or(true);
+        let replace_id = get(&source, "replace_theme_id")
+            .filter(|v| !v.is_null())
+            .cloned();
+        let run_migrations = get(&source, "run_migrations")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
         if force && a.bool("confirm_force_placeholder") != Some(true) {
-            return Ok(json_error("confirm_force_placeholder=true is required when force_placeholder is requested", None));
+            return Ok(json_error(
+                "confirm_force_placeholder=true is required when force_placeholder is requested",
+                None,
+            ));
         }
-        if kind == "archive" && replace_id.as_ref().is_some_and(truthy) && a.bool("confirm_replace") != Some(true) {
-            return Ok(json_error("confirm_replace=true is required when replacing a theme", None));
+        if kind == "archive"
+            && replace_id.as_ref().is_some_and(truthy)
+            && a.bool("confirm_replace") != Some(true)
+        {
+            return Ok(json_error(
+                "confirm_replace=true is required when replacing a theme",
+                None,
+            ));
         }
         if kind == "archive" && run_migrations && a.bool("confirm_run_migrations") != Some(true) {
-            return Ok(json_error("confirm_run_migrations=true is required when archive migrations will run", None));
+            return Ok(json_error(
+                "confirm_run_migrations=true is required when archive migrations will run",
+                None,
+            ));
         }
         let (base, client) = ctx.site.ensure_selected()?;
         let response = if kind == "repository" {
-            let remote = get(&source, "remote_url").and_then(Value::as_str).unwrap_or_default();
+            let remote = get(&source, "remote_url")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             if let Some(err) = validate_repository_url(remote) {
-                return Ok(json_error(err, Some(json!({ "code": "invalid_parameters" }))));
+                return Ok(json_error(
+                    err,
+                    Some(json!({ "code": "invalid_parameters" })),
+                ));
             }
             let mut payload = Map::new();
             payload.insert("remote".into(), json!(remote.trim()));
@@ -556,36 +722,80 @@ pub async fn install_theme(ctx: &Ctx, a: &Args) -> R {
                 payload.insert("force".into(), json!(true));
             }
             attempted = true;
-            theme_mutation(&base, client.post_no_retry("/admin/themes/import.json", Value::Object(payload))).await?
+            theme_mutation(
+                &base,
+                client.post_no_retry("/admin/themes/import.json", Value::Object(payload)),
+            )
+            .await?
         } else {
             let (data, filename) = if let Some(ad) = get(&source, "archive_data") {
-                let filename = basename(get(ad, "filename").and_then(Value::as_str).unwrap_or_default());
-                let data = crate::safe_file::decode_base64(get(ad, "base64").and_then(Value::as_str).unwrap_or_default(), ARCHIVE)?;
+                let filename = basename(
+                    get(ad, "filename")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                );
+                let data = crate::safe_file::decode_base64(
+                    get(ad, "base64")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                    ARCHIVE,
+                )?;
                 (data, filename)
             } else {
-                let p = get(&source, "archive_path").and_then(Value::as_str).unwrap_or_default();
-                let f = crate::safe_file::read_allowed_local_file(p, ctx.opts.allowed_upload_paths.as_deref(), ARCHIVE as u64)?;
+                let p = get(&source, "archive_path")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let f = crate::safe_file::read_allowed_local_file(
+                    p,
+                    ctx.opts.allowed_upload_paths.as_deref(),
+                    ARCHIVE as u64,
+                )?;
                 (f.data, basename(&f.path.to_string_lossy()))
             };
             let Some(mime) = archive_mime(&filename) else {
-                return Ok(json_error("Theme archives must use a supported .zip, .gz, .tgz, or .tar.gz filename", None));
+                return Ok(json_error(
+                    "Theme archives must use a supported .zip, .gz, .tgz, or .tar.gz filename",
+                    None,
+                ));
             };
-            let part = reqwest::multipart::Part::bytes(data).file_name(filename.clone()).mime_str(mime)?;
+            let part = reqwest::multipart::Part::bytes(data)
+                .file_name(filename.clone())
+                .mime_str(mime)?;
             let mut form = reqwest::multipart::Form::new().part("theme", part);
             if let Some(id) = &replace_id {
                 form = form.text("theme_id", js_string(id));
             }
-            let mode = get(&source, "component_update_mode").and_then(Value::as_str).unwrap_or("add_missing");
-            form = form.text("components", if mode == "add_missing" { "add".to_string() } else { mode.to_string() });
+            let mode = get(&source, "component_update_mode")
+                .and_then(Value::as_str)
+                .unwrap_or("add_missing");
+            form = form.text(
+                "components",
+                if mode == "add_missing" {
+                    "add".to_string()
+                } else {
+                    mode.to_string()
+                },
+            );
             if !run_migrations {
                 form = form.text("skip_migrations", "true");
             }
             attempted = true;
-            theme_mutation(&base, client.post_multipart("/admin/themes/import.json", form, Some(201))).await?
+            theme_mutation(
+                &base,
+                client.post_multipart("/admin/themes/import.json", form, Some(201)),
+            )
+            .await?
         };
         let raw = unwrap_theme(&response);
         let placeholder = if force {
-            if record(raw.get("remote_theme")).and_then(|r| r.get("last_error_text")).is_some_and(truthy) { json!(true) } else { Value::Null }
+            if record(raw.get("remote_theme"))
+                .and_then(|r| r.get("last_error_text"))
+                .is_some_and(truthy)
+            {
+                json!(true)
+            } else {
+                Value::Null
+            }
         } else {
             json!(false)
         };
@@ -604,12 +814,27 @@ pub async fn install_theme(ctx: &Ctx, a: &Args) -> R {
 }
 
 const MUTATION_KEYS: &[&str] = &[
-    "name", "color_scheme_id", "dark_color_scheme_id", "user_selectable", "auto_update", "enabled", "parent_theme_ids",
-    "child_theme_ids", "set_default",
+    "name",
+    "color_scheme_id",
+    "dark_color_scheme_id",
+    "user_selectable",
+    "auto_update",
+    "enabled",
+    "parent_theme_ids",
+    "child_theme_ids",
+    "set_default",
 ];
 
 fn relation_ids(t: &Map<String, Value>, key: &str) -> Option<Value> {
-    t.get(key).and_then(Value::as_array).map(|rows| Value::Array(rows.iter().filter_map(|r| get(r, "id")).filter(|v| v.is_number()).cloned().collect()))
+    t.get(key).and_then(Value::as_array).map(|rows| {
+        Value::Array(
+            rows.iter()
+                .filter_map(|r| get(r, "id"))
+                .filter(|v| v.is_number())
+                .cloned()
+                .collect(),
+        )
+    })
 }
 
 pub async fn update_theme(ctx: &Ctx, a: &Args) -> R {
@@ -745,7 +970,9 @@ fn encode_value(ty: Option<&Value>, value: &Value) -> anyhow::Result<Value> {
     }
     let t = ty.and_then(Value::as_str);
     if t == Some("bool") || t == Some("boolean") {
-        let Value::Bool(b) = value else { anyhow::bail!("This setting requires a boolean value") };
+        let Value::Bool(b) = value else {
+            anyhow::bail!("This setting requires a boolean value")
+        };
         return Ok(json!(if *b { "true" } else { "false" }));
     }
     if t == Some("objects") {
@@ -774,7 +1001,10 @@ pub async fn update_theme_setting(ctx: &Ctx, a: &Args) -> R {
             return Ok(json_error("value is forbidden for revert", None));
         }
         if op == "revert" && a.bool("confirm_revert") != Some(true) {
-            return Ok(json_error("confirm_revert=true is required to revert a theme setting", None));
+            return Ok(json_error(
+                "confirm_revert=true is required to revert a theme setting",
+                None,
+            ));
         }
         let (base, client) = ctx.site.ensure_selected()?;
         let detail = unwrap_theme(&client.get(&format!("/admin/themes/{id}.json")).await?);
@@ -783,7 +1013,12 @@ pub async fn update_theme_setting(ctx: &Ctx, a: &Args) -> R {
         }
         let settings = arr(detail.get("settings"));
         let Some(def) = settings.iter().find(|r| setting_name(r) == json!(name)) else {
-            let available: Vec<Value> = settings.iter().map(setting_name).filter(truthy).take(100).collect();
+            let available: Vec<Value> = settings
+                .iter()
+                .map(setting_name)
+                .filter(truthy)
+                .take(100)
+                .collect();
             return Ok(json_error(
                 format!("Theme does not declare setting '{name}'"),
                 Some(json!({ "code": "invalid_parameters", "available_settings": available })),
@@ -796,17 +1031,34 @@ pub async fn update_theme_setting(ctx: &Ctx, a: &Args) -> R {
                 d.insert("setting".into(), json!(name));
                 d.insert("expected".into(), exp.clone());
                 insert_some(&mut d, "actual", previous.clone());
-                return Ok(precondition("Theme setting value does not match expected_current_value", Value::Object(d)));
+                return Ok(precondition(
+                    "Theme setting value does not match expected_current_value",
+                    Value::Object(d),
+                ));
             }
         }
         let mut payload = Map::new();
         payload.insert("name".into(), json!(name));
         if op == "set" {
-            payload.insert("value".into(), encode_value(def.get("type"), value.as_ref().unwrap())?);
+            payload.insert(
+                "value".into(),
+                encode_value(def.get("type"), value.as_ref().unwrap())?,
+            );
         }
         attempted = true;
-        let response = theme_mutation(&base, client.put(&format!("/admin/themes/{id}/setting.json"), Value::Object(payload))).await?;
-        let returned = if response.is_object() || response.is_array() { get(&response, &name).cloned() } else { None };
+        let response = theme_mutation(
+            &base,
+            client.put(
+                &format!("/admin/themes/{id}/setting.json"),
+                Value::Object(payload),
+            ),
+        )
+        .await?;
+        let returned = if response.is_object() || response.is_array() {
+            get(&response, &name).cloned()
+        } else {
+            None
+        };
         let expected = if op == "set" { value.clone() } else { None };
         Ok(json_response(json!({
             "setting": name, "operation": op,
@@ -830,7 +1082,10 @@ fn translation_map(payload: &Value) -> Map<String, Value> {
     let mut m = Map::new();
     for row in arr(get(payload, "translations")) {
         if let Some(k) = get(row, "key").and_then(Value::as_str) {
-            m.insert(k.to_string(), row.get("value").cloned().unwrap_or(Value::Null));
+            m.insert(
+                k.to_string(),
+                row.get("value").cloned().unwrap_or(Value::Null),
+            );
         }
     }
     m
@@ -840,7 +1095,11 @@ pub async fn update_theme_translations(ctx: &Ctx, a: &Args) -> R {
     let mut attempted = false;
     let id = a.i64("theme_id").unwrap_or(0);
     let locale = a.str("locale").unwrap_or_default().to_string();
-    let translations = a.get("translations").and_then(Value::as_object).cloned().unwrap_or_default();
+    let translations = a
+        .get("translations")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
     let res: anyhow::Result<Out> = async {
         if let Some(e) = theme_write(ctx) {
             return Ok(e);
@@ -904,32 +1163,68 @@ pub async fn sync_remote_theme(ctx: &Ctx, a: &Args) -> R {
         if let Some(e) = theme_write(ctx) {
             return Ok(e);
         }
-        if action == "update" && (a.bool("confirm_external_code") != Some(true) || a.bool("confirm_run_migrations") != Some(true)) {
-            return Ok(json_error("Remote update requires confirm_external_code=true and confirm_run_migrations=true", None));
+        if action == "update"
+            && (a.bool("confirm_external_code") != Some(true)
+                || a.bool("confirm_run_migrations") != Some(true))
+        {
+            return Ok(json_error(
+                "Remote update requires confirm_external_code=true and confirm_run_migrations=true",
+                None,
+            ));
         }
         let (base, client) = ctx.site.ensure_selected()?;
         let before_resp = client.get(&format!("/admin/themes/{id}.json")).await?;
         let before_theme = unwrap_theme(&before_resp);
-        let before = before_theme.get("remote_theme").filter(|v| v.is_object() || v.is_array()).cloned();
-        let Some(before) = before.filter(|b| get(b, "is_git?") == Some(&json!(true)) || get(b, "is_git") == Some(&json!(true))) else {
+        let before = before_theme
+            .get("remote_theme")
+            .filter(|v| v.is_object() || v.is_array())
+            .cloned();
+        let Some(before) = before.filter(|b| {
+            get(b, "is_git?") == Some(&json!(true)) || get(b, "is_git") == Some(&json!(true))
+        }) else {
             return Ok(json_error("Theme is not backed by a Git repository", None));
         };
         if let Some(exp) = a.raw("expected_remote_url") {
             if get(&before, "remote_url") != Some(exp) {
-                return Ok(precondition("Remote URL does not match expected_remote_url", json!({})));
+                return Ok(precondition(
+                    "Remote URL does not match expected_remote_url",
+                    json!({}),
+                ));
             }
         }
-        let key = if action == "check" { "remote_check" } else { "remote_update" };
+        let key = if action == "check" {
+            "remote_check"
+        } else {
+            "remote_update"
+        };
         attempted = true;
-        let response = theme_mutation(&base, client.put_no_retry(&format!("/admin/themes/{id}.json"), json!({ "theme": { key: true } }))).await?;
+        let response = theme_mutation(
+            &base,
+            client.put_no_retry(
+                &format!("/admin/themes/{id}.json"),
+                json!({ "theme": { key: true } }),
+            ),
+        )
+        .await?;
         let after_theme = unwrap_theme(&response);
-        let after = after_theme.get("remote_theme").filter(|v| v.is_object() || v.is_array()).cloned();
+        let after = after_theme
+            .get("remote_theme")
+            .filter(|v| v.is_object() || v.is_array())
+            .cloned();
         let check = after.as_ref().is_some_and(|af| {
-            ["remote_version", "commits_behind", "remote_updated_at", "last_error_text"].iter().any(|f| af.get(*f) != before.get(*f))
+            [
+                "remote_version",
+                "commits_behind",
+                "remote_updated_at",
+                "last_error_text",
+            ]
+            .iter()
+            .any(|f| af.get(*f) != before.get(*f))
         });
         let update = after.as_ref().is_some_and(|af| {
             af.get("local_version") != before.get("local_version")
-                || (before.get("local_version") != before.get("remote_version") && af.get("local_version") == af.get("remote_version"))
+                || (before.get("local_version") != before.get("remote_version")
+                    && af.get("local_version") == af.get("remote_version"))
         });
         let detailed_after = detailed_theme(&response, false);
         Ok(json_response(json!({
@@ -975,7 +1270,7 @@ pub async fn upload_theme_asset(ctx: &Ctx, a: &Args) -> R {
         if data_arg.is_none() == path_arg.is_none() {
             return Ok(json_error("Provide exactly one of file_data or file_path", None));
         }
-        if data_arg.is_some() && !a.str("filename").is_some_and(|f| !f.is_empty()) {
+        if data_arg.is_some() && a.str("filename").is_none_or(|f| f.is_empty()) {
             return Ok(json_error("filename is required with file_data", None));
         }
         let (data, filename) = if let Some(d) = data_arg {

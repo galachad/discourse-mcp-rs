@@ -17,7 +17,9 @@ pub fn local_path_from_input(input: &str) -> anyhow::Result<PathBuf> {
             if u.scheme() != "file" {
                 bail!("Only file:// URLs are accepted for local files");
             }
-            path = u.to_file_path().map_err(|_| anyhow!("File URL must be absolute"))?;
+            path = u
+                .to_file_path()
+                .map_err(|_| anyhow!("File URL must be absolute"))?;
         }
         _ => {
             if input.to_ascii_lowercase().starts_with("file:") {
@@ -35,7 +37,11 @@ fn within(root: &Path, candidate: &Path) -> bool {
     candidate.starts_with(root)
 }
 
-pub fn read_allowed_local_file(input: &str, roots: Option<&[String]>, max_bytes: u64) -> anyhow::Result<SafeLocalFile> {
+pub fn read_allowed_local_file(
+    input: &str,
+    roots: Option<&[String]>,
+    max_bytes: u64,
+) -> anyhow::Result<SafeLocalFile> {
     let requested = local_path_from_input(input)?;
     let allowed = roots.filter(|r| !r.is_empty()).ok_or_else(|| {
         anyhow!("Local file uploads are disabled. Configure --allowed_upload_paths to enable.")
@@ -55,7 +61,10 @@ pub fn read_allowed_local_file(input: &str, roots: Option<&[String]>, max_bytes:
         let resolved = std::fs::canonicalize(&requested).map_err(|e| anyhow!("{e}"))?;
         if !resolved_roots.iter().any(|r| within(r, &resolved)) {
             if first {
-                bail!("File path is outside allowed upload directories: {}", allowed.join(", "));
+                bail!(
+                    "File path is outside allowed upload directories: {}",
+                    allowed.join(", ")
+                );
             }
             bail!("File path changed and is no longer within an allowed upload directory");
         }
@@ -74,13 +83,17 @@ pub fn read_allowed_local_file(input: &str, roots: Option<&[String]>, max_bytes:
     if data.len() as u64 > max_bytes {
         bail!("File exceeds maximum size of {max_bytes} bytes");
     }
-    Ok(SafeLocalFile { path: resolved, data })
+    Ok(SafeLocalFile {
+        path: resolved,
+        data,
+    })
 }
 
 /// Strict, size-bounded base64 decoder.
 pub fn decode_base64(input: &str, max_bytes: usize) -> anyhow::Result<Vec<u8>> {
     let compact: String = input.chars().filter(|c| !c.is_whitespace()).collect();
-    let re = regex::Regex::new(r"^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$").unwrap();
+    let re = regex::Regex::new(r"^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$")
+        .unwrap();
     if compact.is_empty() || !re.is_match(&compact) {
         bail!("Invalid base64 data");
     }
@@ -88,7 +101,9 @@ pub fn decode_base64(input: &str, max_bytes: usize) -> anyhow::Result<Vec<u8>> {
         bail!("Decoded file exceeds maximum size of {max_bytes} bytes");
     }
     use base64::Engine;
-    let data = base64::engine::general_purpose::STANDARD.decode(compact.as_bytes()).map_err(|_| anyhow!("Invalid base64 data"))?;
+    let data = base64::engine::general_purpose::STANDARD
+        .decode(compact.as_bytes())
+        .map_err(|_| anyhow!("Invalid base64 data"))?;
     if data.len() > max_bytes {
         bail!("Decoded file exceeds maximum size of {max_bytes} bytes");
     }
@@ -117,7 +132,9 @@ mod tests {
         let other = tempfile::tempdir().unwrap();
         let g = other.path().join("b.png");
         std::fs::write(&g, b"x").unwrap();
-        let e = read_allowed_local_file(g.to_str().unwrap(), Some(&roots), 10).err().unwrap();
+        let e = read_allowed_local_file(g.to_str().unwrap(), Some(&roots), 10)
+            .err()
+            .unwrap();
         assert!(e.to_string().contains("outside allowed"));
         assert!(read_allowed_local_file("relative.png", Some(&roots), 10).is_err());
     }
