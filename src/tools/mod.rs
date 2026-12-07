@@ -334,3 +334,24 @@ pub fn refine(name: &str, a: &Args) -> Vec<(String, String)> {
     }
     issues
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_catalog_tool_has_a_dispatch_arm() {
+        let src = include_str!("mod.rs");
+        let dispatch = &src[src.find("pub async fn dispatch").expect("dispatch fn")..];
+        let dispatch = &dispatch[..dispatch.find("_ => return None").expect("fallback arm")];
+        let missing: Vec<&str> = crate::catalog::CATALOG
+            .iter()
+            .map(|e| e.name())
+            .filter(|n| n.starts_with("discourse_"))
+            .filter(|n| {
+                let by_prefix = n.starts_with("discourse_add_group_") || n.starts_with("discourse_remove_group_");
+                !by_prefix && !dispatch.contains(&format!("\"{n}\" =>"))
+            })
+            .collect();
+        assert!(missing.is_empty(), "tools without handlers: {missing:?}");
+        assert_eq!(crate::catalog::CATALOG.len(), 143);
+    }
+}
