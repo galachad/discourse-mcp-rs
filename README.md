@@ -1,5 +1,8 @@
 # discourse-mcp-rs
 
+[![CI](https://github.com/galachad/discourse-mcp-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/galachad/discourse-mcp-rs/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/discourse-mcp-rs.svg)](https://crates.io/crates/discourse-mcp-rs)
+
 A Rust port of the [Discourse MCP server](https://github.com/discourse/discourse-mcp)
 (`@discourse/mcp`): it exposes a Discourse forum to AI agents as
 [Model Context Protocol](https://modelcontextprotocol.io) tools, resources and prompts.
@@ -22,7 +25,7 @@ single static binary with no Node runtime.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/galachad/discourse-mcp-rs/main/install.sh | sh
-# options: --version 0.1.0  --bin-dir /usr/local/bin  --from-source  --uninstall  --dry-run
+# options: --version 0.1.1  --bin-dir /usr/local/bin  --from-source  --uninstall  --dry-run
 ```
 
 Or download an archive from [Releases](https://github.com/galachad/discourse-mcp-rs/releases)
@@ -34,7 +37,13 @@ Or download an archive from [Releases](https://github.com/galachad/discourse-mcp
 | macOS | `aarch64-apple-darwin`, `x86_64-apple-darwin`, `universal-apple-darwin` |
 | Windows | `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc` |
 
-**From source** (Rust 1.88+): `cargo install --locked --git https://github.com/galachad/discourse-mcp-rs`
+**From crates.io** (Rust 1.88+; installs the `discourse-mcp` binary):
+
+```sh
+cargo install discourse-mcp-rs --locked
+```
+
+Or from git: `cargo install --locked --git https://github.com/galachad/discourse-mcp-rs`
 
 ## Quick start
 

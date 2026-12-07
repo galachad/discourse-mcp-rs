@@ -1,6 +1,6 @@
 [package]
-name = "discourse-mcp"
-version = "0.1.0"
+name = "discourse-mcp-rs"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.88"
 description = "Rust port of the Discourse MCP server (@discourse/mcp): Discourse forums as Model Context Protocol tools over stdio or loopback HTTP."
@@ -8,9 +8,20 @@ license = "MIT"
 authors = ["galachad", "Discourse (original TypeScript implementation)"]
 repository = "https://github.com/galachad/discourse-mcp-rs"
 homepage = "https://github.com/galachad/discourse-mcp-rs"
+documentation = "https://docs.rs/discourse-mcp-rs"
 readme = "README.md"
 keywords = ["discourse", "mcp", "model-context-protocol", "llm", "forum"]
 categories = ["command-line-utilities", "web-programming"]
+exclude = [
+    "/.github/",
+    "/tools/",
+    "/scripts/",
+    "/install.sh",
+]
+
+[[bin]]
+name = "discourse-mcp"
+path = "src/main.rs"
 
 [dependencies]
 anyhow = "1.0.105"
