@@ -43,6 +43,7 @@ pub struct SiteState {
     logger: Arc<Logger>,
     timeout_ms: u64,
     overrides: Vec<AuthOverride>,
+    tls: crate::tls::TlsConfig,
     inner: Mutex<Inner>,
 }
 
@@ -54,10 +55,20 @@ struct Inner {
 
 impl SiteState {
     pub fn new(logger: Arc<Logger>, timeout_ms: u64, overrides: Vec<AuthOverride>) -> Self {
+        Self::with_tls(logger, timeout_ms, overrides, crate::tls::TlsConfig::default())
+    }
+
+    pub fn with_tls(
+        logger: Arc<Logger>,
+        timeout_ms: u64,
+        overrides: Vec<AuthOverride>,
+        tls: crate::tls::TlsConfig,
+    ) -> Self {
         Self {
             logger,
             timeout_ms,
             overrides,
+            tls,
             inner: Mutex::new(Inner::default()),
         }
     }
@@ -100,12 +111,13 @@ impl SiteState {
             (Some(u), Some(p)) if !u.is_empty() && !p.is_empty() => Some((u.clone(), p.clone())),
             _ => None,
         });
-        let client = Arc::new(HttpClient::new(
+        let client = Arc::new(HttpClient::with_tls(
             &base,
             self.timeout_ms,
             self.logger.clone(),
             auth,
             basic,
+            &self.tls,
         )?);
         self.inner
             .lock()

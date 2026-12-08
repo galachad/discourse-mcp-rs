@@ -97,7 +97,7 @@ pub fn normalize_schema(schema: &Value) -> Value {
 pub async fn try_register(ctx: &Ctx) {
     let res: anyhow::Result<usize> = async {
         let (_, client) = ctx.site.ensure_selected()?;
-        let tools = client.get("/ai/tools").await?;
+        let tools = client.get_quiet_404("/ai/tools").await?;
         let list: Vec<Value> = match &tools {
             Value::Array(a) => a.clone(),
             other => arr(get(other, "tools")).to_vec(),

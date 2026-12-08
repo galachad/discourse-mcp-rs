@@ -63,6 +63,9 @@ pub struct Opts {
     pub headers: Vec<(String, String)>,
     pub retries: bool,
     pub expected_status: Option<u16>,
+    /// Log a 404 response at debug level instead of error (for optional
+    /// endpoints such as `/ai/tools`, which is absent without the AI plugin).
+    pub quiet_404: bool,
 }
 
 pub enum Body {
@@ -89,12 +92,23 @@ impl HttpClient {
         auth: AuthMode,
         basic: Option<(String, String)>,
     ) -> anyhow::Result<Self> {
+        Self::with_tls(base_url, timeout_ms, logger, auth, basic, &crate::tls::TlsConfig::default())
+    }
+
+    pub fn with_tls(
+        base_url: &str,
+        timeout_ms: u64,
+        logger: Arc<Logger>,
+        auth: AuthMode,
+        basic: Option<(String, String)>,
+        tls: &crate::tls::TlsConfig,
+    ) -> anyhow::Result<Self> {
         let mut base = url::Url::parse(base_url)?;
         if !base.path().ends_with('/') {
             let p = format!("{}/", base.path());
             base.set_path(&p);
         }
-        let client = reqwest::Client::builder().user_agent(USER_AGENT).build()?;
+        let client = tls.client_builder().build()?;
         Ok(Self {
             base,
             timeout: Duration::from_millis(timeout_ms),
@@ -152,6 +166,21 @@ impl HttpClient {
             Body::None,
             Opts {
                 retries: true,
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    /// GET where a 404 is expected on some sites and logged at debug level.
+    pub async fn get_quiet_404(&self, path: &str) -> anyhow::Result<Value> {
+        self.request(
+            Method::GET,
+            path,
+            Body::None,
+            Opts {
+                retries: true,
+                quiet_404: true,
                 ..Default::default()
             },
         )
@@ -339,7 +368,7 @@ impl HttpClient {
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
             let result = self
-                .attempt(req, remaining, &method, &url, opts.expected_status)
+                .attempt(req, remaining, &method, &url, &opts)
                 .await;
             match result {
                 Ok(v) => return Ok(v),
@@ -375,8 +404,9 @@ impl HttpClient {
         remaining: Duration,
         method: &Method,
         url: &str,
-        expected: Option<u16>,
+        opts: &Opts,
     ) -> anyhow::Result<Value> {
+        let expected = opts.expected_status;
         let timeout_msg = || {
             format!(
                 "Request timeout after {}ms for {method} {url}",
@@ -428,10 +458,12 @@ impl HttpClient {
             }
             if !status.is_success() {
                 let text = res.text().await.unwrap_or_default();
-                self.logger.error(&format!(
-                    "HTTP {} {reason} for {method} {url}",
-                    status.as_u16()
-                ));
+                let msg = format!("HTTP {} {reason} for {method} {url}", status.as_u16());
+                if opts.quiet_404 && status == StatusCode::NOT_FOUND {
+                    self.logger.debug(&msg);
+                } else {
+                    self.logger.error(&msg);
+                }
                 return Err(HttpError {
                     status: status.as_u16(),
                     message: format!("HTTP {} {reason}", status.as_u16()),

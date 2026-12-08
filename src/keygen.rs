@@ -26,6 +26,8 @@ Options:
   --nonce <nonce>           Nonce for request (default: random)
   --payload <payload>       Use a legacy encrypted payload directly
   --save-to <file>          Save to profile file instead of printing
+  --ca_cert <path>          PEM bundle of extra trusted root certificates
+                            (default: DISCOURSE_MCP_CA_CERT environment variable)
   --help, -h                Show this help message
 
 Examples:
@@ -42,6 +44,7 @@ pub struct Options {
     pub nonce: Option<String>,
     pub payload: Option<String>,
     pub save_to: Option<String>,
+    pub ca_cert: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -90,6 +93,7 @@ fn parse(args: &[String]) -> Option<Options> {
                 "nonce" => o.nonce = val,
                 "payload" => o.payload = val,
                 "save-to" => o.save_to = val,
+                "ca_cert" | "ca-cert" => o.ca_cert = val,
                 _ => {}
             }
         }
@@ -184,11 +188,8 @@ async fn response_error(res: reqwest::Response) -> anyhow::Error {
     anyhow!("Request failed with HTTP {status}{detail}")
 }
 
-fn http() -> reqwest::Client {
-    reqwest::Client::builder()
-        .user_agent(crate::http::USER_AGENT)
-        .build()
-        .expect("http client")
+fn http(tls: &crate::tls::TlsConfig) -> anyhow::Result<reqwest::Client> {
+    Ok(tls.client_builder().build()?)
 }
 
 pub async fn supports_device_authorization(
@@ -366,7 +367,16 @@ async fn generate(o: Options) -> anyhow::Result<()> {
             .collect(),
     };
     eprintln!("✓ Key pair generated\n");
-    let client = http();
+    let ca = o
+        .ca_cert
+        .clone()
+        .or_else(|| std::env::var(crate::tls::CA_CERT_ENV).ok())
+        .filter(|s| !s.trim().is_empty());
+    let tls = match ca.as_deref() {
+        Some(path) => crate::tls::TlsConfig::from_ca_file(path)?,
+        None => crate::tls::TlsConfig::default(),
+    };
+    let client = http(&tls)?;
     let use_payload = o.payload.as_deref().is_some_and(|p| !p.is_empty());
     let (encrypted, padding) =
         if !use_payload && supports_device_authorization(&client, &o.site).await? {

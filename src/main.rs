@@ -15,6 +15,7 @@ mod resp;
 mod safe_file;
 mod server;
 mod site;
+mod tls;
 mod tools;
 
 use std::sync::Arc;
@@ -99,10 +100,28 @@ async fn run() -> anyhow::Result<()> {
     argv.extend(args.iter().cloned());
     let flags =
         Flags::try_parse_from(argv).map_err(|e| anyhow::anyhow!("{}", e.to_string().trim()))?;
-    let profile = config::load_profile(flags.profile.as_deref())?;
+    let (profile, profile_warning) = config::load_profile(flags.profile.as_deref())?;
     let cfg = config::merge(profile, flags)?;
 
     let logger = Arc::new(Logger::new(cfg.log_level));
+    if let Some(w) = profile_warning {
+        logger.info(&w);
+    }
+    let tls = match cfg.ca_cert.as_deref() {
+        Some(path) => tls::TlsConfig::from_ca_file(path)?,
+        None => tls::TlsConfig::default(),
+    };
+    for w in tls::native_root_warnings() {
+        logger.info(&format!("Warning: {w}; continuing with the bundled root certificates"));
+    }
+    logger.debug(&format!(
+        "TLS trust: bundled Mozilla roots plus {} root certificate(s) from the OS store/SSL_CERT_FILE/SSL_CERT_DIR{}",
+        tls::native_root_count(),
+        match tls.source() {
+            Some(s) => format!(", {} extra root(s) from {s}", tls.extra_root_count()),
+            None => String::new(),
+        }
+    ));
     if cfg.read_only == Some(false) {
         logger.info("Deprecated configuration: read_only=false is no longer required and has no effect; use allow_writes=true to enable mutation tools.");
     }
@@ -112,10 +131,11 @@ async fn run() -> anyhow::Result<()> {
     ));
     logger.debug(&format!("Config: {}", redacted_config(&cfg)));
 
-    let site = Arc::new(SiteState::new(
+    let site = Arc::new(SiteState::with_tls(
         logger.clone(),
         cfg.timeout_ms,
         cfg.auth_pairs.clone(),
+        tls,
     ));
     let mut hide_select_site = false;
     if let Some(s) = &cfg.site {

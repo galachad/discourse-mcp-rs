@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use anyhow::{Context, bail};
+use anyhow::bail;
 use clap::Parser;
 use serde::Deserialize;
 use serde_json::Value;
@@ -29,8 +29,8 @@ Configuration:
   --profile <path>                 JSON profile (~, ~/ and ~\\ expand for the current user)
   --site <url>                     Tether and preselect one Discourse site
   --auth_pairs <json>              Site-specific API/User API credentials
-  --allow_writes <boolean>         Enable mutation tools (default: false)
-  --read_only <boolean>            Deprecated: true vetoes writes; false has no effect
+  --allow_writes [boolean]         Enable mutation tools (default: false); bare flag = true
+  --read_only [boolean]            Deprecated: true vetoes writes; false has no effect
   --tools_mode <mode>              auto, discourse_api_only, or tool_exec_api
   --toolsets <domains>             Comma-separated built-in domains or all
                                    Includes opt-in administration, groups, tag_groups,
@@ -38,13 +38,16 @@ Configuration:
   --default-search <prefix>        Prefix applied to every search query
   --max-read-length <number>       Maximum returned post-content characters
   --allowed_upload_paths <paths>   Comma-separated/JSON upload allowlist (no ~ expansion)
-  --show_emails <boolean>          Include email fields when authorized
+  --show_emails [boolean]          Include email fields when authorized; bare flag = true
   --transport <stdio|http>         MCP transport (default: stdio)
   --port <number>                  Loopback HTTP port (default: 3000)
   --timeout_ms <number>            Upstream request timeout (default: 15000)
   --concurrency <number>           Reserved compatibility option (default: 4)
   --log_level <level>              silent, error, info, or debug
   --cache_dir <path>               Reserved compatibility option
+  --ca_cert <path>                 PEM bundle of extra trusted root certificates (e.g. an
+                                   internal corporate CA); also read from profile ca_cert
+                                   or the DISCOURSE_MCP_CA_CERT environment variable
 
 Every flag also accepts the dashed spelling (e.g. --allow-writes, --log-level).
 See README.md for profile, authentication, toolset, and HTTP-session examples.
@@ -111,6 +114,8 @@ pub struct Flags {
     pub transport: Option<String>,
     #[arg(long)]
     pub port: Option<u16>,
+    #[arg(long = "ca_cert", alias = "ca-cert")]
+    pub ca_cert: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -150,6 +155,7 @@ pub struct Profile {
     pub transport: Option<String>,
     pub port: Option<u16>,
     pub allowed_upload_paths: Option<StrOrList>,
+    pub ca_cert: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -178,6 +184,9 @@ pub struct Config {
     pub transport: Transport,
     pub port: u16,
     pub allowed_upload_paths: Option<Vec<String>>,
+    /// Extra PEM root certificates (`--ca_cert`, profile `ca_cert`, or
+    /// `DISCOURSE_MCP_CA_CERT`).
+    pub ca_cert: Option<String>,
 }
 
 /// Expand only a leading current-user `~` segment.
@@ -191,17 +200,34 @@ pub fn expand_home(path: &str) -> PathBuf {
     PathBuf::from(path)
 }
 
-pub fn load_profile(path: Option<&str>) -> anyhow::Result<Profile> {
+/// Load the JSON profile.
+///
+/// A missing or unreadable profile file yields an empty profile plus a warning
+/// (the server continues anonymously, unless flags or auth pairs supply
+/// credentials). A readable file with malformed JSON or an invalid profile
+/// schema stays fatal, as in the original.
+pub fn load_profile(path: Option<&str>) -> anyhow::Result<(Profile, Option<String>)> {
     let Some(p) = path else {
-        return Ok(Profile::default());
+        return Ok((Profile::default(), None));
     };
-    let res: anyhow::Result<Profile> = (|| {
-        let txt =
-            std::fs::read_to_string(expand_home(p)).with_context(|| format!("cannot read {p}"))?;
+    let txt = match std::fs::read_to_string(expand_home(p)) {
+        Ok(t) => t,
+        Err(e) => {
+            return Ok((
+                Profile::default(),
+                Some(format!(
+                    "Warning: cannot read profile {p} ({e}); continuing without a profile"
+                )),
+            ));
+        }
+    };
+    let parsed: anyhow::Result<Profile> = (|| {
         let raw: Value = serde_json::from_str(&txt)?;
         serde_json::from_value(raw).map_err(|e| anyhow::anyhow!("Invalid profile JSON: {e}"))
     })();
-    res.map_err(|e| anyhow::anyhow!("Failed to load profile: {e}"))
+    parsed
+        .map(|p| (p, None))
+        .map_err(|e| anyhow::anyhow!("Failed to load profile: {e}"))
 }
 
 fn parse_auth_pairs(v: &str, source: &str) -> anyhow::Result<Option<Vec<AuthOverride>>> {
@@ -337,6 +363,12 @@ pub fn merge(profile: Profile, flags: Flags) -> anyhow::Result<Config> {
             None => 3000,
         },
         allowed_upload_paths,
+        ca_cert: flags
+            .ca_cert
+            .or(profile.ca_cert)
+            .or_else(|| std::env::var(crate::tls::CA_CERT_ENV).ok())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
     };
     if cfg.allow_writes && cfg.read_only == Some(true) {
         bail!(
