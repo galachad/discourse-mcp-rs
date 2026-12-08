@@ -40,7 +40,9 @@ impl TlsConfig {
         let mut extra_roots = Vec::new();
         for der in pem_certificates(&bytes) {
             if !is_valid_root(&der) {
-                bail!("CA certificate file {path} contains a certificate that cannot be used as a trust root");
+                bail!(
+                    "CA certificate file {path} contains a certificate that cannot be used as a trust root"
+                );
             }
             extra_roots.push(der);
         }
@@ -63,8 +65,7 @@ impl TlsConfig {
 
     /// Build a reqwest client builder with all trusted roots applied.
     pub fn client_builder(&self) -> reqwest::ClientBuilder {
-        let mut builder =
-            reqwest::Client::builder().user_agent(crate::http::USER_AGENT);
+        let mut builder = reqwest::Client::builder().user_agent(crate::http::USER_AGENT);
         for der in native_roots() {
             if let Ok(c) = reqwest::Certificate::from_der(der) {
                 builder = builder.add_root_certificate(c);
@@ -106,7 +107,9 @@ fn load_native() -> NativeRoots {
     let result = rustls_native_certs::load_native_certs();
     let mut warnings = Vec::new();
     for e in &result.errors {
-        warnings.push(format!("could not load part of the OS certificate store: {e}"));
+        warnings.push(format!(
+            "could not load part of the OS certificate store: {e}"
+        ));
     }
     let mut certs = Vec::new();
     let mut skipped = 0usize;

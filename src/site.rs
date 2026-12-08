@@ -54,11 +54,7 @@ struct Inner {
 }
 
 impl SiteState {
-    pub fn new(logger: Arc<Logger>, timeout_ms: u64, overrides: Vec<AuthOverride>) -> Self {
-        Self::with_tls(logger, timeout_ms, overrides, crate::tls::TlsConfig::default())
-    }
-
-    pub fn with_tls(
+    pub fn new(
         logger: Arc<Logger>,
         timeout_ms: u64,
         overrides: Vec<AuthOverride>,
@@ -194,6 +190,7 @@ mod tests {
                 user_api_key: Some("u".into()),
                 ..Default::default()
             }],
+            crate::tls::TlsConfig::default(),
         );
         assert_eq!(s.auth_type(Some("https://x.org/")), "user_api_key");
         assert_eq!(s.auth_type(Some("https://y.org")), "none");

@@ -85,16 +85,6 @@ pub struct HttpClient {
 }
 
 impl HttpClient {
-    pub fn new(
-        base_url: &str,
-        timeout_ms: u64,
-        logger: Arc<Logger>,
-        auth: AuthMode,
-        basic: Option<(String, String)>,
-    ) -> anyhow::Result<Self> {
-        Self::with_tls(base_url, timeout_ms, logger, auth, basic, &crate::tls::TlsConfig::default())
-    }
-
     pub fn with_tls(
         base_url: &str,
         timeout_ms: u64,
@@ -367,9 +357,7 @@ impl HttpClient {
                 req = req.multipart(f);
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
-            let result = self
-                .attempt(req, remaining, &method, &url, &opts)
-                .await;
+            let result = self.attempt(req, remaining, &method, &url, &opts).await;
             match result {
                 Ok(v) => return Ok(v),
                 Err(e) => {

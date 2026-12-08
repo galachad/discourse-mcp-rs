@@ -112,7 +112,9 @@ async fn run() -> anyhow::Result<()> {
         None => tls::TlsConfig::default(),
     };
     for w in tls::native_root_warnings() {
-        logger.info(&format!("Warning: {w}; continuing with the bundled root certificates"));
+        logger.info(&format!(
+            "Warning: {w}; continuing with the bundled root certificates"
+        ));
     }
     logger.debug(&format!(
         "TLS trust: bundled Mozilla roots plus {} root certificate(s) from the OS store/SSL_CERT_FILE/SSL_CERT_DIR{}",
@@ -131,7 +133,7 @@ async fn run() -> anyhow::Result<()> {
     ));
     logger.debug(&format!("Config: {}", redacted_config(&cfg)));
 
-    let site = Arc::new(SiteState::with_tls(
+    let site = Arc::new(SiteState::new(
         logger.clone(),
         cfg.timeout_ms,
         cfg.auth_pairs.clone(),

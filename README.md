@@ -25,7 +25,7 @@ single static binary with no Node runtime.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/galachad/discourse-mcp-rs/main/install.sh | sh
-# options: --version 0.1.1  --bin-dir /usr/local/bin  --from-source  --uninstall  --dry-run
+# options: --version 0.1.2  --bin-dir /usr/local/bin  --from-source  --uninstall  --dry-run
 ```
 
 Or download an archive from [Releases](https://github.com/galachad/discourse-mcp-rs/releases)
@@ -81,7 +81,7 @@ Everything below matches the original; see its
 |---|---|---|
 | `--site <url>` | – | Tether to one site (validated via `/about.json`); hides `discourse_select_site` |
 | `--auth_pairs <json>` | – | Per-site credentials (see below) |
-| `--allow_writes` | `false` | Register mutation tools (writes are rate-limited to ~1 req/s) |
+| `--allow_writes` | `false` | Register mutation tools (writes are rate-limited to ~1 req/s). Bare flag or `--allow_writes true`; `--allow_writes false` disables |
 | `--read_only <bool>` | – | Deprecated: `true` vetoes writes (conflicts with `--allow_writes`); `false` is ignored |
 | `--toolsets <a,b,…\|all>` | default catalog | Built-in domains to expose (see below) |
 | `--tools_mode <auto\|discourse_api_only\|tool_exec_api>` | `auto` | Also expose the site's remote tool-exec API tools |
@@ -92,9 +92,30 @@ Everything below matches the original; see its
 | `--timeout_ms <n>` / `--concurrency <n>` | `15000` / `4` | HTTP client settings |
 | `--transport <stdio\|http>` / `--port <n>` | `stdio` / `3000` | Transport; HTTP is loopback-only, single session |
 | `--log_level <silent\|error\|info\|debug>` | `info` | Logs go to stderr; secrets are never logged |
-| `--profile <file.json>` | – | JSON profile with the same keys (`~` expands); flags override it |
+| `--profile <file.json>` | – | JSON profile with the same keys (`~` expands); flags override it. A missing or unreadable file logs a warning and the server continues without it; malformed JSON or an invalid profile schema is still fatal |
 | `--cache_dir <path>` | – | Reserved (accepted, unused) |
+| `--ca_cert <path>` | – | PEM bundle of extra trusted TLS root certificates (e.g. an internal corporate CA). Also accepted as profile key `ca_cert` or env `DISCOURSE_MCP_CA_CERT` (CLI > profile > env). `generate-user-api-key` accepts it too |
 | `-h`/`--help`/`help`, `-v`/`--version`/`version` | | Print help or version and exit |
+
+### TLS certificates (internal / corporate CAs)
+
+Outbound HTTPS trusts, together:
+
+* the bundled Mozilla (webpki) root list,
+* the operating system trust store — Linux certificate files, the macOS keychain,
+  the Windows certificate store — loaded with `rustls-native-certs`,
+* `SSL_CERT_FILE` (a PEM bundle) and `SSL_CERT_DIR` (directories of PEM files), on
+  every platform. As in OpenSSL, when either variable is set the OS store itself is
+  not read, but the bundled Mozilla roots are still trusted,
+* extra roots from `--ca_cert <pem>` (or profile `ca_cert`, or `DISCOURSE_MCP_CA_CERT`).
+
+If the OS store cannot be read, a warning is logged and the bundled roots are kept.
+An unreadable `--ca_cert` file, or one without PEM certificates, is a startup error.
+
+```sh
+discourse-mcp --site https://forum.internal.example --ca_cert /etc/ssl/corporate-ca.pem
+SSL_CERT_FILE=/etc/ssl/corporate-ca.pem discourse-mcp --site https://forum.internal.example
+```
 
 **Auth** (`auth_pairs` entries are matched to the selected site):
 
@@ -178,6 +199,18 @@ resource templates and prompts are ported as well.
   approximated; input validation messages are exact.
 * `discourse_ai_get_feature_config` reads its two upstream endpoints sequentially rather
   than concurrently.
+* TLS: the original uses Node's TLS stack, which honours `NODE_EXTRA_CA_CERTS`. This port
+  uses rustls and trusts the OS store plus the bundled Mozilla roots; use `--ca_cert`,
+  `DISCOURSE_MCP_CA_CERT`, `SSL_CERT_FILE` or `SSL_CERT_DIR` for extra roots.
+* A missing or unreadable `--profile` file logs `Warning: cannot read profile …` (at
+  INFO) and the server continues without a profile. The original exits with
+  `Failed to load profile`. A profile that is readable but malformed is fatal in both.
+* The expected `404` for `GET /ai/tools` on sites without the Discourse AI plugin is
+  logged at DEBUG (the original logs it at ERROR).
+* Boolean flags (`--allow_writes`, `--read_only`, `--show_emails`) accept a bare flag
+  (= `true`) and `--flag true|false`, as the original does. A value other than
+  `true`/`false` (e.g. `--allow_writes yes`) is rejected with an error; the original
+  keeps it as a string.
 
 ## Development
 

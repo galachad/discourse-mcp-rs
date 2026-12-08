@@ -474,6 +474,40 @@ mod tests {
     }
 
     #[test]
+    fn missing_profile_warns_and_continues_but_malformed_is_fatal() {
+        let (p, w) = load_profile(Some("/definitely/missing/profile.json")).unwrap();
+        assert!(p.site.is_none());
+        assert!(w.unwrap().contains("cannot read profile"));
+        let dir = tempfile::tempdir().unwrap();
+        let bad = dir.path().join("bad.json");
+        std::fs::write(&bad, "{not json").unwrap();
+        let err = load_profile(Some(bad.to_str().unwrap()))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("Failed to load profile"), "{err}");
+        let unknown = dir.path().join("unknown.json");
+        std::fs::write(&unknown, r#"{"bogus": 1}"#).unwrap();
+        assert!(load_profile(Some(unknown.to_str().unwrap())).is_err());
+        let ok = dir.path().join("ok.json");
+        std::fs::write(&ok, r#"{"ca_cert": "/ca.pem"}"#).unwrap();
+        let (p, w) = load_profile(Some(ok.to_str().unwrap())).unwrap();
+        assert!(w.is_none());
+        assert_eq!(p.ca_cert.as_deref(), Some("/ca.pem"));
+    }
+
+    #[test]
+    fn ca_cert_flag_spellings() {
+        assert_eq!(
+            flags(&["--ca_cert", "/a.pem"]).ca_cert.as_deref(),
+            Some("/a.pem")
+        );
+        assert_eq!(
+            flags(&["--ca-cert=/b.pem"]).ca_cert.as_deref(),
+            Some("/b.pem")
+        );
+    }
+
+    #[test]
     fn home_expansion() {
         let h = dirs::home_dir().unwrap();
         assert_eq!(expand_home("~/p.json"), h.join("p.json"));
